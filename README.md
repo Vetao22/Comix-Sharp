@@ -61,12 +61,15 @@ dotnet build ComixRecomp.sln -c Release --no-restore
 
 - **Windows:**
 
-- ```.\src\ComixRecomp.App\bin\Release\net8.0\ComixSharp.exe
+```
+.\src\ComixRecomp.App\bin\Release\net8.0\ComixSharp.exe
 ```
 
 - **Linux / macOS (or via `dotnet`):**
 
-- ```dotnet src/ComixRecomp.App/bin/Release/net8.0/ComixSharp.dll
+
+```
+dotnet src/ComixRecomp.App/bin/Release/net8.0/ComixSharp.dll
 ```
 
 ### Creating a Standalone Publish Folder (Optional)
