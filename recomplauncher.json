@@ -1,0 +1,33 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Comix Sharp",
+  "game": {
+    "name": "Comix Zone (USA)",
+    "platform": "megadrive",
+    "extensions": [ ".md", ".bin", ".gen", ".smd" ],
+    "size": 2097152,
+    "sha1": "E8747EEFDF61172BE9DA8787BA5BE447EC73180F"
+  },
+  "prepare": {
+    "program": [ "ComixSharp.exe", "ComixSharp" ],
+    "args": [ "--prepare", "--rom", "{game}" ],
+    "label": "Validating Comix Zone ROM and compiling native code",
+    "timeout": 600
+  },
+  "start": {
+    "program": [ "ComixSharp.exe", "ComixSharp" ],
+    "args": [ "--play", "--rom", "{game}" ]
+  },
+  "folders": {
+    "roms": [
+      { "path": "{install}/data/rom" }
+    ],
+    "saves": [
+      { "path": "{install}/data/savestates" }
+    ],
+    "config": [
+      { "path": "{install}/data/settings.json" }
+    ]
+  }
+}
