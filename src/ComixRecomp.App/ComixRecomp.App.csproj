@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>ComixRecomp.App</RootNamespace>
+    <AssemblyName>ComixSharp</AssemblyName>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ComixRecomp.Core\ComixRecomp.Core.csproj" />
+    <ProjectReference Include="..\ComixRecomp.Recompiler\ComixRecomp.Recompiler.csproj" />
+    <ProjectReference Include="..\ComixRecomp.Runtime\ComixRecomp.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\recomplauncher.json" Link="recomplauncher.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

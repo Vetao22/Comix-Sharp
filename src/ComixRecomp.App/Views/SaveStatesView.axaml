@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ComixRecomp.App.ViewModels"
+             x:Class="ComixRecomp.App.Views.SaveStatesView"
+             x:DataType="vm:SaveStatesViewModel">
+  <ScrollViewer Padding="34,28">
+    <StackPanel Spacing="20" MaxWidth="1060">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="SAVE STATES" FontSize="26" FontWeight="Black" Foreground="{StaticResource ComicYellowBrush}" />
+          <TextBlock Text="Each slot stores full machine state (68000, VDP, Z80/YM2612) together with a PNG screenshot."
+                     FontSize="13" Foreground="{StaticResource TextMutedBrush}" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="comic-secondary" Content="Refresh" Command="{Binding RefreshCommand}"
+                VerticalAlignment="Center" />
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding Slots}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SaveSlotItem">
+            <Border Classes="card" Width="310" Margin="0,0,16,16" Padding="14">
+              <StackPanel Spacing="10">
+                <Border Height="168" CornerRadius="8" Background="#0D0D12" BorderBrush="#343446"
+                        BorderThickness="1" ClipToBounds="True">
+                  <Grid>
+                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding HasThumbnail}" />
+                    <StackPanel IsVisible="{Binding !HasThumbnail}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                      <PathIcon Width="28" Height="28" Foreground="#44445A"
+                                Data="M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19M8.5,13.5L11,16.51L14.5,12L19,18H5L8.5,13.5Z" />
+                      <TextBlock Text="NO SCREENSHOT" FontSize="11" FontWeight="Bold" Foreground="#55556D" />
+                    </StackPanel>
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Padding="8,3"
+                            CornerRadius="5" Background="#CC0E0E14" BorderBrush="{StaticResource ComicYellowBrush}" BorderThickness="1">
+                      <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Black" Foreground="{StaticResource ComicYellowBrush}" />
+                    </Border>
+                  </Grid>
+                </Border>
+
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Label}" FontWeight="Bold" FontSize="14" />
+                  <TextBlock Text="{Binding TimestampText}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,8,Auto" IsVisible="{Binding !ConfirmingDelete}">
+                  <Button Grid.Column="0" Classes="comic-primary" Padding="12,8" FontSize="13"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Content="Load" Command="{Binding LoadCommand}" IsEnabled="{Binding Exists}" />
+                  <Button Grid.Column="2" Classes="comic-danger" Padding="12,8" FontSize="13"
+                          Content="Delete" Command="{Binding RequestDeleteCommand}" IsEnabled="{Binding Exists}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,8,*" IsVisible="{Binding ConfirmingDelete}">
+                  <Button Grid.Column="0" Classes="comic-danger" Padding="10,8" FontSize="12"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Content="Confirm" Command="{Binding ConfirmDeleteCommand}" />
+                  <Button Grid.Column="2" Classes="comic-secondary" Padding="10,8" FontSize="12"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Content="Cancel" Command="{Binding CancelDeleteCommand}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

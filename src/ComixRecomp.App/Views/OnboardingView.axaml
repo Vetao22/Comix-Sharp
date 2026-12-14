@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ComixRecomp.App.ViewModels"
+             x:Class="ComixRecomp.App.Views.OnboardingView"
+             x:DataType="vm:OnboardingViewModel">
+  <Grid VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="680" Margin="32">
+    <Border Classes="comic-panel" Padding="34" BoxShadow="8 8 0 0 #000000">
+      <StackPanel Spacing="22">
+        <StackPanel Spacing="6">
+          <Border HorizontalAlignment="Left" Background="{StaticResource ComicMagentaBrush}"
+                  CornerRadius="4" Padding="8,3" BorderBrush="#000000" BorderThickness="1.5">
+            <TextBlock Text="FIRST-TIME SETUP" FontSize="11" FontWeight="Black" Foreground="White" />
+          </Border>
+          <TextBlock Text="Provide the Comix Zone ROM" FontSize="30" FontWeight="Black"
+                     Foreground="{StaticResource ComicYellowBrush}" />
+          <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" FontSize="14"
+                     Text="To build the native PC executable, select your copy of the Comix Zone (USA) ROM. It will be validated, copied into the internal folder next to the executable, and statically recompiled once." />
+        </StackPanel>
+
+        <Border x:Name="DropZone" DragDrop.AllowDrop="True"
+                Background="#15151E" BorderBrush="{StaticResource ComicCyanBrush}"
+                BorderThickness="2" CornerRadius="14" Padding="32,40">
+          <StackPanel Spacing="14" HorizontalAlignment="Center">
+            <PathIcon Width="48" Height="48" Foreground="{StaticResource ComicYellowBrush}"
+                      Data="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M13,19V15H16L12,11L8,15H11V19H13M13,9V3.5L18.5,9H13Z" />
+            <TextBlock Text="{Binding StatusText}" FontSize="15" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock Text="Supported formats: .md, .bin, .gen, .smd (Comix Zone USA — 2 MB)"
+                       FontSize="12" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" />
+            <Button x:Name="SelectRomButton" Classes="comic-primary" HorizontalAlignment="Center"
+                    Margin="0,8,0,0" Content="Select ROM…" Click="OnSelectRomClick" />
+          </StackPanel>
+        </Border>
+
+        <Border IsVisible="{Binding HasError}" Background="#361423"
+                BorderBrush="{StaticResource ComicMagentaBrush}" BorderThickness="1.5"
+                CornerRadius="10" Padding="14">
+          <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" Foreground="#FFB8D0" FontSize="13" />
+        </Border>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

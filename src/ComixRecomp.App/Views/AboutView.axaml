@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ComixRecomp.App.ViewModels"
+             x:Class="ComixRecomp.App.Views.AboutView"
+             x:DataType="vm:AboutViewModel">
+  <ScrollViewer Padding="34,28">
+    <StackPanel Spacing="20" MaxWidth="820">
+      <TextBlock Text="ABOUT COMIX SHARP" FontSize="26" FontWeight="Black" Foreground="{StaticResource ComicYellowBrush}" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section-title" Text="Loaded ROM" />
+          <Grid ColumnDefinitions="160,*" RowDefinitions="28,28,28,28,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Title" Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding RomTitle}" FontWeight="Bold" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Serial" Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding RomSerial}" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Region" Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding RomRegion}" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="SHA-1" Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RomSha1}" FontFamily="Consolas, monospace" FontSize="12" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Internal Folder" Foreground="{StaticResource TextMutedBrush}" />
+            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding DataPath}" TextWrapping="Wrap" FontSize="12" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section-title" Text="Recompiler Manifest" />
+          <TextBlock Text="{Binding RecompStats}" FontSize="14" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section-title" Text="Legal Notice &amp; Credits" />
+          <TextBlock Text="{Binding LegalNote}" TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" FontSize="13" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ComixRecomp.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ComixRecomp.Sound\ComixRecomp.Sound.csproj" />
+  </ItemGroup>
+</Project>

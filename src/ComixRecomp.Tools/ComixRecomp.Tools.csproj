@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ComixRecomp.Tools</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ComixRecomp.Core\ComixRecomp.Core.csproj" />
+    <ProjectReference Include="..\ComixRecomp.Recompiler\ComixRecomp.Recompiler.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ComixRecomp.App.ViewModels"
+             x:Class="ComixRecomp.App.Views.RecompileView"
+             x:DataType="vm:RecompileViewModel">
+  <Grid VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="720" MinWidth="600" Margin="32">
+    <Border Classes="comic-panel" Padding="34" BoxShadow="8 8 0 0 #000000">
+      <StackPanel Spacing="20">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="4">
+            <TextBlock Text="RECOMPILING FOR PC" FontSize="26" FontWeight="Black"
+                       Foreground="{StaticResource ComicYellowBrush}" />
+            <TextBlock Text="This process runs only once for your ROM." FontSize="13"
+                       Foreground="{StaticResource TextMutedBrush}" />
+          </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding PercentText}" FontSize="32" FontWeight="Black"
+                     Foreground="{StaticResource ComicCyanBrush}" VerticalAlignment="Center" />
+        </Grid>
+
+        <StackPanel Spacing="8">
+          <TextBlock Text="{Binding Stage}" FontSize="16" FontWeight="Bold" />
+          <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="14" CornerRadius="7"
+                       Foreground="{StaticResource ComicYellowBrush}" Background="#101016" />
+          <TextBlock Text="{Binding Detail}" FontSize="13" Foreground="{StaticResource TextMutedBrush}" />
+        </StackPanel>
+
+        <Border Background="#0E0E14" BorderBrush="#2A2A38" BorderThickness="1" CornerRadius="10"
+                Height="170" Padding="12">
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding LogLines}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" FontFamily="Consolas, monospace" FontSize="12"
+                             Foreground="#B8E0FF" Margin="0,2" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+
+        <Border IsVisible="{Binding HasError}" Background="#361423"
+                BorderBrush="{StaticResource ComicMagentaBrush}" BorderThickness="1.5"
+                CornerRadius="10" Padding="12">
+          <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" Foreground="#FFB8D0" FontSize="13" />
+        </Border>
+
+        <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+          <Button Classes="comic-secondary" Content="Change ROM" Command="{Binding ChangeRomCommand}" />
+          <Button Classes="comic-danger" Content="Cancel" Command="{Binding CancelCommand}"
+                  IsVisible="{Binding IsRunning}" />
+          <Button Classes="comic-primary" Content="Retry" Command="{Binding RetryCommand}"
+                  IsVisible="{Binding HasError}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

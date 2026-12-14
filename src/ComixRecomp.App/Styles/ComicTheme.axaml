@@ -1,0 +1,144 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <Color x:Key="BgDark">#111116</Color>
+    <Color x:Key="BgPanel">#1A1A22</Color>
+    <Color x:Key="BgCard">#22222E</Color>
+    <Color x:Key="BgCardHover">#2A2A38</Color>
+    <Color x:Key="ComicYellow">#FFD400</Color>
+    <Color x:Key="ComicMagenta">#E6007E</Color>
+    <Color x:Key="ComicCyan">#00AEEF</Color>
+    <Color x:Key="InkBorder">#08080B</Color>
+    <Color x:Key="SubtleBorder">#343446</Color>
+    <Color x:Key="TextPrimary">#F5F5FA</Color>
+    <Color x:Key="TextMuted">#9C9CB0</Color>
+
+    <SolidColorBrush x:Key="BgDarkBrush" Color="{StaticResource BgDark}" />
+    <SolidColorBrush x:Key="BgPanelBrush" Color="{StaticResource BgPanel}" />
+    <SolidColorBrush x:Key="BgCardBrush" Color="{StaticResource BgCard}" />
+    <SolidColorBrush x:Key="BgCardHoverBrush" Color="{StaticResource BgCardHover}" />
+    <SolidColorBrush x:Key="ComicYellowBrush" Color="{StaticResource ComicYellow}" />
+    <SolidColorBrush x:Key="ComicMagentaBrush" Color="{StaticResource ComicMagenta}" />
+    <SolidColorBrush x:Key="ComicCyanBrush" Color="{StaticResource ComicCyan}" />
+    <SolidColorBrush x:Key="SubtleBorderBrush" Color="{StaticResource SubtleBorder}" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimary}" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMuted}" />
+
+    <!-- Comic halftone dot pattern brush -->
+    <DrawingBrush x:Key="HalftoneBrush" TileMode="Tile" DestinationRect="0,0,16,16" Stretch="None">
+      <DrawingBrush.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#18FFD400">
+            <GeometryDrawing.Geometry>
+              <EllipseGeometry Center="4,4" RadiusX="1.6" RadiusY="1.6" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="#12E6007E">
+            <GeometryDrawing.Geometry>
+              <EllipseGeometry Center="12,12" RadiusX="1.4" RadiusY="1.4" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+        </DrawingGroup>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
+  </Styles.Resources>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{StaticResource BgCardBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="18" />
+  </Style>
+
+  <Style Selector="Border.comic-panel">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="#000000" />
+    <Setter Property="BorderThickness" Value="2.5" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="BoxShadow" Value="4 4 0 0 #000000" />
+  </Style>
+
+  <Style Selector="Button.comic-primary">
+    <Setter Property="Background" Value="{StaticResource ComicYellowBrush}" />
+    <Setter Property="Foreground" Value="#0E0E12" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Padding" Value="22,12" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="BorderBrush" Value="#000000" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.comic-primary:pointerover">
+    <Setter Property="Background" Value="#FFE24D" />
+    <Setter Property="RenderTransform" Value="translateY(-2px)" />
+  </Style>
+  <Style Selector="Button.comic-primary:pressed">
+    <Setter Property="RenderTransform" Value="translateY(1px)" />
+  </Style>
+  <Style Selector="Button.comic-primary:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <Style Selector="Button.comic-secondary">
+    <Setter Property="Background" Value="#272736" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="16,10" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.comic-secondary:pointerover">
+    <Setter Property="Background" Value="#323246" />
+    <Setter Property="BorderBrush" Value="{StaticResource ComicCyanBrush}" />
+  </Style>
+
+  <Style Selector="Button.comic-danger">
+    <Setter Property="Background" Value="#3B1626" />
+    <Setter Property="Foreground" Value="#FF8FB5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="BorderBrush" Value="{StaticResource ComicMagentaBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+
+  <Style Selector="Button.nav-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.nav-btn:pointerover">
+    <Setter Property="Background" Value="#242430" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.nav-btn.active">
+    <Setter Property="Background" Value="#2B2718" />
+    <Setter Property="Foreground" Value="{StaticResource ComicYellowBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="BorderBrush" Value="{StaticResource ComicYellowBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <Style Selector="TextBlock.section-title">
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{StaticResource ComicYellowBrush}" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+</Styles>

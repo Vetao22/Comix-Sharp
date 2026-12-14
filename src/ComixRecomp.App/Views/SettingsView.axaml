@@ -1,0 +1,273 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ComixRecomp.App.ViewModels"
+             x:Class="ComixRecomp.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel"
+             Focusable="True">
+  <ScrollViewer Padding="34,28">
+    <StackPanel Spacing="22" MaxWidth="1040">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="SETTINGS" FontSize="26" FontWeight="Black" Foreground="{StaticResource ComicYellowBrush}" />
+          <TextBlock Text="All changes are saved automatically." FontSize="13" Foreground="{StaticResource TextMutedBrush}" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="comic-secondary" Content="Reset Defaults"
+                Command="{Binding ResetDefaultsCommand}" VerticalAlignment="Center" />
+      </Grid>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="section-title" Text="Graphics, Widescreen &amp; Anti-Aliasing" />
+
+          <Grid ColumnDefinitions="250,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,16,12" Text="Internal Resolution Scale" VerticalAlignment="Center" />
+            <Grid Grid.Row="0" Grid.Column="1" Margin="0,0,0,12" ColumnDefinitions="*,12,170">
+              <Slider Minimum="1" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding RenderScale}" />
+              <TextBlock Grid.Column="2" Text="{Binding ResolutionLabel}" VerticalAlignment="Center" FontWeight="Bold" Foreground="{StaticResource ComicCyanBrush}" />
+            </Grid>
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,16,12" Text="Upscaling Filter" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,0,12" Width="260" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,0,16,12" Text="Modern Anti-Aliasing" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,0,0,12" Width="260" ItemsSource="{Binding AaOptions}" SelectedItem="{Binding AntiAliasing}" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,0,16,12" Text="Aspect Ratio / Widescreen" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="3" Grid.Column="1" Margin="0,0,0,12" Width="260" ItemsSource="{Binding AspectOptions}" SelectedItem="{Binding Aspect}" />
+
+            <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,0,16,12">
+              <TextBlock Text="Target FPS" />
+              <TextBlock Text="Pick 30/60/90/120+ FPS or Unlimited (disable VSync to exceed monitor Hz)"
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+            <ComboBox Grid.Row="4" Grid.Column="1" Margin="0,0,0,12" Width="260"
+                      ItemsSource="{Binding FpsCapOptions}" SelectedItem="{Binding SelectedFpsCapOption}" />
+
+            <StackPanel Grid.Row="5" Grid.Column="0" Margin="0,0,16,12">
+              <TextBlock Text="High-FPS Interpolation" />
+              <TextBlock Text="Interpolates frames for 90/120/144/240 Hz monitors" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,0,0,12" Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+              <ToggleSwitch IsChecked="{Binding HighFrameRate}" OnContent="Enabled" OffContent="60 Hz" />
+              <CheckBox Content="VSync" IsChecked="{Binding VSync}" />
+              <CheckBox Content="Fullscreen" IsChecked="{Binding Fullscreen}" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="6" Grid.Column="0" Margin="0,0,16,12" Text="Graphics Remaster (Comic HQ)" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,0,0,12" Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+              <ToggleSwitch IsChecked="{Binding RemasterGraphics}" OnContent="Remastered" OffContent="Original" />
+              <CheckBox Content="Use Texture Packs" IsChecked="{Binding UseTexturePacks}" />
+            </StackPanel>
+
+            <Border Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="2"
+                    Background="#0A0A10" BorderBrush="#2C2C3C" BorderThickness="1.5"
+                    CornerRadius="10" Padding="10" Margin="0,4,0,14">
+              <StackPanel Spacing="6">
+                <Grid HorizontalAlignment="Center">
+                  <Image Source="{Binding ShaderPreviewImage}" Stretch="Uniform" MaxHeight="240" HorizontalAlignment="Center" />
+                  <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
+                          Padding="8,3" CornerRadius="4" Background="#B0000000" IsHitTestVisible="False">
+                    <TextBlock Text="ORIGINAL" FontSize="10" FontWeight="Black" Foreground="White" />
+                  </Border>
+                  <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                          Padding="8,3" CornerRadius="4" Background="#CC000000" IsHitTestVisible="False">
+                    <TextBlock Text="LIVE PREVIEW" FontSize="10" FontWeight="Black" Foreground="{StaticResource ComicYellowBrush}" />
+                  </Border>
+                </Grid>
+                <TextBlock Text="{Binding PreviewCaption}" FontSize="11"
+                           Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <TextBlock Grid.Row="8" Grid.Column="0" Margin="0,0,16,12" Text="Ink Outline Strength" VerticalAlignment="Center" />
+            <Grid Grid.Row="8" Grid.Column="1" Margin="0,0,0,12" ColumnDefinitions="*,12,56">
+              <Slider Minimum="0" Maximum="1" Value="{Binding InkStrength}" />
+              <TextBlock Grid.Column="2" Text="{Binding InkStrengthLabel}" VerticalAlignment="Center" FontWeight="Bold" Foreground="{StaticResource ComicCyanBrush}" />
+            </Grid>
+
+            <TextBlock Grid.Row="9" Grid.Column="0" Margin="0,0,16,12" Text="Color Saturation" VerticalAlignment="Center" />
+            <Grid Grid.Row="9" Grid.Column="1" Margin="0,0,0,12" ColumnDefinitions="*,12,56">
+              <Slider Minimum="0.7" Maximum="1.4" Value="{Binding Saturation}" />
+              <TextBlock Grid.Column="2" Text="{Binding SaturationLabel}" VerticalAlignment="Center" FontWeight="Bold" Foreground="{StaticResource ComicCyanBrush}" />
+            </Grid>
+
+            <TextBlock Grid.Row="10" Grid.Column="0" Margin="0,0,16,0" Text="CRT Scanlines (optional)" VerticalAlignment="Center" />
+            <Grid Grid.Row="10" Grid.Column="1" ColumnDefinitions="*,12,56">
+              <Slider Minimum="0" Maximum="1" Value="{Binding ScanlineIntensity}" />
+              <TextBlock Grid.Column="2" Text="{Binding ScanlineLabel}" VerticalAlignment="Center" FontWeight="Bold" Foreground="{StaticResource ComicCyanBrush}" />
+            </Grid>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <StackPanel>
+            <TextBlock Classes="section-title" Text="Comic-Book Visual Enhancements (Optional)" Margin="0" />
+            <TextBlock Text="Enable or disable individual next-gen remaster effects at any time."
+                       FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+          </StackPanel>
+
+          <UniformGrid Columns="2">
+            <StackPanel Margin="0,0,14,10" Spacing="2">
+              <CheckBox Content="Adaptive Vector Ink Outline" IsChecked="{Binding VectorInkOutline}" FontWeight="SemiBold" />
+              <TextBlock Text="Detects character &amp; enemy silhouettes to draw crisp high-res India ink lines."
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+            </StackPanel>
+
+            <StackPanel Margin="0,0,0,10" Spacing="2">
+              <CheckBox Content="Selective Dynamic Bloom" IsChecked="{Binding SelectiveBloom}" FontWeight="SemiBold" />
+              <TextBlock Text="Adds glow to dynamite, sparks, lightning, and transformations without blowing out white gutters."
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+            </StackPanel>
+
+            <StackPanel Margin="0,0,14,2" Spacing="2">
+              <CheckBox Content="High-Res OpenGL Particles" IsChecked="{Binding HdParticles}" FontWeight="SemiBold" />
+              <TextBlock Text="Spawns native high-res sparks and inked smoke over genuine gameplay impact flashes."
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+            </StackPanel>
+          </UniformGrid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="section-title" Text="GEMS Audio (YM2612 + PSG)" />
+          <Grid ColumnDefinitions="250,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,16,12" Text="Audio Profile" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,12" Width="260" ItemsSource="{Binding AudioProfileOptions}" SelectedItem="{Binding AudioProfile}" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,16,12" Text="Master Volume" VerticalAlignment="Center" />
+            <Slider Grid.Row="1" Grid.Column="1" Margin="0,0,0,12" Minimum="0" Maximum="1" Value="{Binding MasterVolume}" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,0,16,12" Text="Stereo Width" VerticalAlignment="Center" />
+            <Slider Grid.Row="2" Grid.Column="1" Margin="0,0,0,12" Minimum="0" Maximum="1" Value="{Binding StereoWidth}" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,0,16,12" Text="Room Reverb" VerticalAlignment="Center" />
+            <Slider Grid.Row="3" Grid.Column="1" Margin="0,0,0,12" Minimum="0" Maximum="1" Value="{Binding Reverb}" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,0,16,12" Text="Bass Boost" VerticalAlignment="Center" />
+            <Slider Grid.Row="4" Grid.Column="1" Margin="0,0,0,12" Minimum="0" Maximum="1" Value="{Binding BassBoost}" />
+
+            <TextBlock Grid.Row="5" Grid.Column="0" Margin="0,0,16,0" Text="Buffer Latency (ms)" VerticalAlignment="Center" />
+            <Slider Grid.Row="5" Grid.Column="1" Minimum="20" Maximum="180" Value="{Binding LatencyMs}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Classes="section-title" Text="Cheats &amp; Enhancements" Margin="0" />
+              <TextBlock Text="Toggle verified built-in Genesis cheats anytime (in-game hotkey: F4)."
+                         FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding CheatsEnabled}" OnContent="Enabled" OffContent="Off" />
+          </Grid>
+
+          <StackPanel Spacing="12" IsEnabled="{Binding CheatsEnabled}">
+            <UniformGrid Columns="2">
+              <StackPanel Margin="0,0,12,8" Spacing="2">
+                <CheckBox Content="Invincibility / Infinite Health" IsChecked="{Binding CheatInvincibility}" FontWeight="SemiBold" />
+                <TextBlock Text="Activates the official invulnerability cheat and locks Sketch Turner's health bar at 100%."
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+              </StackPanel>
+
+              <StackPanel Margin="0,0,0,8" Spacing="2">
+                <CheckBox Content="Unlock Stage Select (Jukebox)" IsChecked="{Binding CheatStageSelect}" FontWeight="SemiBold" />
+                <TextBlock Text="Opens stage warp in Options -&gt; Jukebox (highlight tracks 1–6 and press C)."
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+              </StackPanel>
+
+              <StackPanel Margin="0,0,12,4" Spacing="2">
+                <CheckBox Content="Unlimited Continues" IsChecked="{Binding CheatUnlimitedContinues}" FontWeight="SemiBold" />
+                <TextBlock Text="Locks available continues so you can keep fighting through every episode."
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+              </StackPanel>
+            </UniformGrid>
+
+            <Grid ColumnDefinitions="250,*" Margin="0,4,0,0">
+              <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                <TextBlock Text="Custom PAR RAM Codes" />
+                <TextBlock Text="Semicolon-separated FFxxxx:yyyy hex codes" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+              </StackPanel>
+              <TextBox Grid.Column="1" Text="{Binding CustomParCodes}"
+                       Watermark="e.g. FFBEE7:00FF; FFBF04:04FF" />
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <StackPanel>
+            <TextBlock Classes="section-title" Text="Controls (Keyboard + Gamepad)" Margin="0" />
+            <TextBlock Text="Fixed 6-button Sega Genesis controller standard. Supports Bluetooth &amp; USB controllers: Xbox Series X|S / One / 360 (native XInput), DualSense/DualShock, Switch Pro, 8BitDo, Sega 6-Button USB, and generic DirectInput/HID joypads."
+                       FontSize="12" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Border Background="#000000" CornerRadius="10" BorderBrush="#2C2C3C" BorderThickness="1.5" Padding="12">
+            <StackPanel Spacing="6" HorizontalAlignment="Center">
+              <Image Source="avares://ComixSharp/Assets/Controle.png" MaxHeight="300" Stretch="Uniform" HorizontalAlignment="Center" />
+              <TextBlock Text="Sega Genesis 6-Button Controller Reference (D-Pad • Start • A/B/C • X/Y/Z)"
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Border>
+
+          <Grid ColumnDefinitions="250,*" RowDefinitions="Auto,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,16,12" Text="Analog Stick Deadzone" VerticalAlignment="Center" />
+            <Grid Grid.Row="0" Grid.Column="1" Margin="0,0,0,12" ColumnDefinitions="*,12,70">
+              <Slider Minimum="0.05" Maximum="0.70" Value="{Binding GamepadDeadzone}" />
+              <TextBlock Grid.Column="2" Text="{Binding GamepadDeadzoneLabel}" VerticalAlignment="Center" FontWeight="Bold" Foreground="{StaticResource ComicCyanBrush}" />
+            </Grid>
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,16,0" Text="Generic USB / DirectInput Pads" VerticalAlignment="Center" />
+            <CheckBox Grid.Row="1" Grid.Column="1" Content="Enable raw joystick &amp; D-Pad hat polling for all connected controllers"
+                      IsChecked="{Binding EnableGenericJoysticks}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding KeyBindings}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:KeyBindItem">
+                <Border Margin="0,0,10,8" Padding="10,8" CornerRadius="8" Background="#16161F"
+                        BorderBrush="#2C2C3C" BorderThickness="1">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" FontSize="13" />
+                    <Button Grid.Column="1" Classes="comic-secondary" Padding="14,5" MinWidth="110"
+                            Command="{Binding ListenCommand}">
+                      <Grid>
+                        <TextBlock Text="{Binding KeyName}" IsVisible="{Binding !IsListening}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Press a key..." IsVisible="{Binding IsListening}"
+                                   Foreground="{StaticResource ComicYellowBrush}" FontWeight="Bold" HorizontalAlignment="Center" />
+                      </Grid>
+                    </Button>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <Grid ColumnDefinitions="*,12,Auto,12,Auto">
+          <StackPanel>
+            <TextBlock Text="ROM &amp; Recompilation" FontSize="16" FontWeight="Bold" />
+            <TextBlock Text="Rebuild the native executable or select a different ROM copy."
+                       FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+          </StackPanel>
+          <Button Grid.Column="2" Classes="comic-secondary" Content="Recompile Again"
+                  Command="{Binding ForceRecompileCommand}" VerticalAlignment="Center" />
+          <Button Grid.Column="4" Classes="comic-danger" Content="Change ROM"
+                  Command="{Binding ChangeRomCommand}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

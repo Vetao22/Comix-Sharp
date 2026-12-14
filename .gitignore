@@ -1,0 +1,9 @@
+bin/
+obj/
+*.user
+.vs/
+artifacts/
+publish/
+*.md.rom
+data/
+
