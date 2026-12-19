@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia.Media.Imaging;
 using ComixRecomp.App.Mvvm;
+using ComixRecomp.Core.Rom;
 using ComixRecomp.Core.SaveStates;
 using ComixRecomp.Runtime;
 
@@ -28,7 +29,7 @@ public sealed class SaveSlotItem : ObservableObject, IDisposable
         set => SetField(ref _confirmingDelete, value);
     }
 
-    public SaveSlotItem(SaveStateInfo info, Action<int> onLoad, Action<int> onDelete)
+    public SaveSlotItem(SaveStateInfo info, bool canLaunch, Action<int> onLoad, Action<int> onDelete)
     {
         Slot = info.Slot;
         Exists = info.Exists;
@@ -45,7 +46,7 @@ public sealed class SaveSlotItem : ObservableObject, IDisposable
             catch { Thumbnail = null; }
         }
 
-        LoadCommand = new RelayCommand(() => onLoad(Slot), () => Exists);
+        LoadCommand = new RelayCommand(() => onLoad(Slot), () => Exists && canLaunch);
         RequestDeleteCommand = new RelayCommand(() => ConfirmingDelete = true, () => Exists);
         ConfirmDeleteCommand = new RelayCommand(() => onDelete(Slot), () => Exists);
         CancelDeleteCommand = new RelayCommand(() => ConfirmingDelete = false);
@@ -74,10 +75,12 @@ public sealed class SaveStatesViewModel : ViewModelBase
         foreach (var old in Slots) old.Dispose();
         Slots.Clear();
 
+        bool canLaunch = RomStore.HasValidRom();
         foreach (var info in SaveStateManager.List())
         {
             Slots.Add(new SaveSlotItem(
                 info,
+                canLaunch,
                 slot => _ = _launch(new GameLaunchOptions { LoadSlot = slot }),
                 slot => { SaveStateManager.Delete(slot); Refresh(); }));
         }

@@ -29,32 +29,115 @@ public sealed class InputMapper
         return toast;
     }
 
+    public IReadOnlyDictionary<GenesisButtons, Key> KeyMap => _keyMap;
+
     public InputMapper(InputSettings settings)
     {
         _deadzone = Math.Clamp(settings.GamepadDeadzone, 0.05f, 0.70f);
         _enableGenericJoysticks = settings.EnableGenericJoysticks;
 
-        void Bind(string name, GenesisButtons btn, Key fallback)
+        (string Name, GenesisButtons Btn, Key Fallback)[] defs =
+        [
+            ("Up", GenesisButtons.Up, Key.Up),
+            ("Down", GenesisButtons.Down, Key.Down),
+            ("Left", GenesisButtons.Left, Key.Left),
+            ("Right", GenesisButtons.Right, Key.Right),
+            ("A", GenesisButtons.A, Key.A),
+            ("B", GenesisButtons.B, Key.S),
+            ("C", GenesisButtons.C, Key.D),
+            ("X", GenesisButtons.X, Key.Q),
+            ("Y", GenesisButtons.Y, Key.W),
+            ("Z", GenesisButtons.Z, Key.E),
+            ("Start", GenesisButtons.Start, Key.Enter),
+            ("Mode", GenesisButtons.Mode, Key.Backspace),
+        ];
+
+        var claimed = new HashSet<Key>();
+        var defaultsPass = new List<(GenesisButtons Btn, Key Key)>();
+
+        // Pass 1: explicit user overrides (entries differing from fallback) take priority;
+        // explicit blank / "Unbound" / "None" disables the binding instead of falling back to default.
+        foreach (var (name, btn, fallback) in defs)
         {
-            if (settings.Keyboard.TryGetValue(name, out string? keyName) && Enum.TryParse<Key>(keyName, true, out var k))
-                _keyMap[btn] = k;
+            if (settings.Keyboard.TryGetValue(name, out string? raw))
+            {
+                if (IsUnboundName(raw))
+                    continue;
+
+                if (TryParseKey(raw, out Key parsed))
+                {
+                    if (parsed != fallback)
+                    {
+                        if (claimed.Add(parsed))
+                            _keyMap[btn] = parsed;
+                    }
+                    else
+                    {
+                        defaultsPass.Add((btn, parsed));
+                    }
+                }
+            }
             else
-                _keyMap[btn] = fallback;
+            {
+                defaultsPass.Add((btn, fallback));
+            }
         }
 
-        Bind("Up", GenesisButtons.Up, Key.Up);
-        Bind("Down", GenesisButtons.Down, Key.Down);
-        Bind("Left", GenesisButtons.Left, Key.Left);
-        Bind("Right", GenesisButtons.Right, Key.Right);
-        Bind("A", GenesisButtons.A, Key.A);
-        Bind("B", GenesisButtons.B, Key.S);
-        Bind("C", GenesisButtons.C, Key.D);
-        Bind("X", GenesisButtons.X, Key.Q);
-        Bind("Y", GenesisButtons.Y, Key.W);
-        Bind("Z", GenesisButtons.Z, Key.E);
-        Bind("Start", GenesisButtons.Start, Key.Enter);
-        Bind("Mode", GenesisButtons.Mode, Key.Backspace);
+        // Pass 2: bind default fallback keys only if not already claimed by a user remap
+        foreach (var (btn, k) in defaultsPass)
+        {
+            if (claimed.Add(k))
+                _keyMap[btn] = k;
+        }
     }
+
+    public static bool IsUnboundName(string? name)
+        => string.IsNullOrWhiteSpace(name)
+        || string.Equals(name.Trim(), "Unbound", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name.Trim(), "None", StringComparison.OrdinalIgnoreCase);
+
+    public static bool TryParseKey(string? keyName, out Key key)
+    {
+        key = default;
+        if (IsUnboundName(keyName))
+            return false;
+
+        string normalized = NormalizeKeyName(keyName!.Trim());
+        return Enum.TryParse(normalized, ignoreCase: true, out key);
+    }
+
+    public static string NormalizeKeyName(string keyName) => keyName switch
+    {
+        "Return" => "Enter",
+        "Back" => "Backspace",
+        "LeftShift" => "ShiftLeft",
+        "RightShift" => "ShiftRight",
+        "LeftCtrl" => "ControlLeft",
+        "RightCtrl" => "ControlRight",
+        "LeftAlt" => "AltLeft",
+        "RightAlt" => "AltRight",
+        "D0" => "Number0",
+        "D1" => "Number1",
+        "D2" => "Number2",
+        "D3" => "Number3",
+        "D4" => "Number4",
+        "D5" => "Number5",
+        "D6" => "Number6",
+        "D7" => "Number7",
+        "D8" => "Number8",
+        "D9" => "Number9",
+        "NumPad0" => "Keypad0",
+        "NumPad1" => "Keypad1",
+        "NumPad2" => "Keypad2",
+        "NumPad3" => "Keypad3",
+        "NumPad4" => "Keypad4",
+        "NumPad5" => "Keypad5",
+        "NumPad6" => "Keypad6",
+        "NumPad7" => "Keypad7",
+        "NumPad8" => "Keypad8",
+        "NumPad9" => "Keypad9",
+        _ => keyName,
+    };
 
     public GenesisButtons Poll(IInputContext input)
     {

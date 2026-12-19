@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using ComixRecomp.Core.TexturePack;
 
 namespace ComixRecomp.Core.Video;
 
@@ -21,10 +23,18 @@ public sealed class Vdp
 
     public int ViewportWidth { get; private set; } = ScreenWidth;
     public uint[] Framebuffer { get; private set; } = new uint[ScreenWidth * ScreenHeight];
-    /// <summary>Per-pixel semantic layer mask: 0=Backdrop, 64=Plane B, 128=Plane A/Window, 255=Sprite.</summary>
+    /// <summary>Per-pixel semantic layer mask: 0=Backdrop, 64=Plane B, 128=Plane A/Window, 192=HUD Sprite, 255=Sprite.</summary>
     public byte[] LayerMap { get; private set; } = new byte[ScreenWidth * ScreenHeight];
+    /// <summary>Optional per-pixel HD texture atlas lookup metadata packed for OpenGL upscaling.</summary>
+    public uint[] HdLookupBuffer { get; private set; } = new uint[ScreenWidth * ScreenHeight];
+    public bool CaptureHdLookup { get; set; }
+    public TexturePackRuntime? TexturePack { get; set; }
 
     private readonly uint[,] _palRgba = new uint[3, 64];
+    private readonly ushort[] _cellSlotCache = new ushort[4 * 2048];
+    private readonly int[] _cellSlotStamp = new int[4 * 2048];
+    private int _hdFrameStamp = 1;
+    private int _hdLastAtlasVersion = -1;
 
     private byte _code;
     private ushort _addr;
@@ -58,6 +68,8 @@ public sealed class Vdp
     private readonly byte[] _sprPrio = new byte[MaxViewportWidth];
     private readonly byte[] _sprDrawn = new byte[MaxViewportWidth];
     private readonly byte[] _sprIsHud = new byte[MaxViewportWidth];
+    private readonly uint[] _bgHdMeta = new uint[MaxViewportWidth];
+    private readonly uint[] _sprHdMeta = new uint[MaxViewportWidth];
 
     public void SetViewportWidth(int width)
     {
@@ -66,6 +78,7 @@ public sealed class Vdp
         ViewportWidth = w;
         Framebuffer = new uint[w * ScreenHeight];
         LayerMap = new byte[w * ScreenHeight];
+        HdLookupBuffer = new uint[w * ScreenHeight];
     }
 
     public void Reset()
@@ -76,6 +89,9 @@ public sealed class Vdp
         Array.Clear(Regs);
         Array.Clear(Framebuffer);
         Array.Clear(LayerMap);
+        Array.Clear(HdLookupBuffer);
+        Array.Clear(_cellSlotStamp);
+        _hdLastAtlasVersion = -1;
         for (int i = 0; i < 64; i++) UpdateCramColor(i);
         _code = 0; _addr = 0; _pending = false; _dmaFillPending = false; _readBuf = 0;
         InVBlank = InHBlank = VIntPending = SpriteOverflow = SpriteCollision = OddFrame = false;
@@ -307,6 +323,18 @@ public sealed class Vdp
     public void RenderScanline(int y)
     {
         if (y < 0 || y >= ScreenHeight) return;
+        var texPack = CaptureHdLookup ? TexturePack : null;
+        bool hdActive = texPack != null && texPack.LoadedTileCount > 0;
+        if (y == 0 && hdActive)
+        {
+            _hdFrameStamp++;
+            if (_hdLastAtlasVersion != texPack!.AtlasVersion)
+            {
+                Array.Clear(_cellSlotStamp);
+                _hdLastAtlasVersion = texPack.AtlasVersion;
+            }
+        }
+
         int vpW = ViewportWidth;
         int rowOff = y * vpW;
         byte backdropIdx = (byte)(Regs[7] & 0x3F);
@@ -316,6 +344,7 @@ public sealed class Vdp
             uint bg = _palRgba[0, backdropIdx];
             Array.Fill(Framebuffer, bg, rowOff, vpW);
             Array.Clear(LayerMap, rowOff, vpW);
+            if (hdActive) Array.Clear(HdLookupBuffer, rowOff, vpW);
             return;
         }
 
@@ -332,6 +361,11 @@ public sealed class Vdp
         Array.Clear(_sprPrio, 0, activeW);
         Array.Clear(_sprDrawn, 0, activeW);
         Array.Clear(_sprIsHud, 0, activeW);
+        if (hdActive)
+        {
+            Array.Clear(_bgHdMeta, 0, activeW);
+            Array.Clear(_sprHdMeta, 0, activeW);
+        }
 
         int hTiles = (Regs[16] & 3) switch { 0 => 32, 1 => 64, 3 => 128, _ => 32 };
         int vTiles = ((Regs[16] >> 4) & 3) switch { 0 => 32, 1 => 64, 3 => 128, _ => 32 };
@@ -376,19 +410,27 @@ public sealed class Vdp
                 Framebuffer[rowOff + activeW + xPad + x] = bg;
                 LayerMap[rowOff + x] = 0;
                 LayerMap[rowOff + activeW + xPad + x] = 0;
+                if (hdActive)
+                {
+                    HdLookupBuffer[rowOff + x] = 0;
+                    HdLookupBuffer[rowOff + activeW + xPad + x] = 0;
+                }
             }
         }
 
         var fb = Framebuffer;
         var lmap = LayerMap;
+        var hdBuf = HdLookupBuffer;
         var bgC_arr = _bgColor;
         var bgP_arr = _bgPrio;
         var bgL_arr = _bgLayer;
         var bgSh_arr = _bgShBright;
+        var bgHd_arr = _bgHdMeta;
         var spD_arr = _sprDrawn;
         var spC_arr = _sprColor;
         var spP_arr = _sprPrio;
         var spH_arr = _sprIsHud;
+        var spHd_arr = _sprHdMeta;
 
         if (!sh)
         {
@@ -397,7 +439,13 @@ public sealed class Vdp
                 bool isSpr = spD_arr[x] != 0 && spP_arr[x] >= bgP_arr[x];
                 byte finalC = isSpr ? spC_arr[x] : bgC_arr[x];
                 fb[rowOff + xPad + x] = _palRgba[0, finalC & 0x3F];
-                lmap[rowOff + xPad + x] = isSpr ? (spH_arr[x] != 0 ? (byte)192 : (byte)255) : bgL_arr[x];
+                bool isHud = isSpr && spH_arr[x] != 0;
+                lmap[rowOff + xPad + x] = isSpr ? (isHud ? (byte)192 : (byte)255) : bgL_arr[x];
+                if (hdActive)
+                {
+                    uint meta = isSpr ? spHd_arr[x] : bgHd_arr[x];
+                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 25) : 0u);
+                }
             }
         }
         else
@@ -428,7 +476,14 @@ public sealed class Vdp
                     }
                 }
                 fb[rowOff + xPad + x] = _palRgba[shade, finalC & 0x3F];
-                lmap[rowOff + xPad + x] = isSpr ? (spH_arr[x] != 0 ? (byte)192 : (byte)255) : bgL_arr[x];
+                bool isHud = isSpr && spH_arr[x] != 0;
+                lmap[rowOff + xPad + x] = isSpr ? (isHud ? (byte)192 : (byte)255) : bgL_arr[x];
+                if (hdActive)
+                {
+                    uint meta = isSpr ? spHd_arr[x] : bgHd_arr[x];
+                    if (meta != 0) meta |= ((uint)shade << 22);
+                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 25) : 0u);
+                }
             }
         }
     }
@@ -449,6 +504,9 @@ public sealed class Vdp
         int tileBase = 0;
         bool hFlip = false, vFlip = false;
         byte palShift = 0, prio = 0;
+        var texPack = CaptureHdLookup ? TexturePack : null;
+        if (texPack != null && texPack.LoadedTileCount == 0) texPack = null;
+        int curHdSlot = 0;
 
         for (int x = 0; x < activeW; x++)
         {
@@ -456,12 +514,13 @@ public sealed class Vdp
             bool useWin = allowWin && vx >= 0 && vx < 320 && (fullRowWin || (wRight != 0 ? vx >= whp : vx < whp));
             int ntAddr;
             int fineX, fineY;
+            int curTx, curTy;
 
             if (useWin)
             {
-                int tx = vx >> 3;
-                int ty = y >> 3;
-                ntAddr = (winBase + ((ty * winTilesW + tx) << 1)) & 0xFFFF;
+                curTx = vx >> 3;
+                curTy = y >> 3;
+                ntAddr = (winBase + ((curTy * winTilesW + curTx) << 1)) & 0xFFFF;
                 fineX = vx & 7;
                 fineY = y & 7;
             }
@@ -480,9 +539,9 @@ public sealed class Vdp
                 }
                 int px = (vx - hScroll) & hMask;
                 int py = (y + vScroll) & vMask;
-                int tx = px >> 3;
-                int ty = py >> 3;
-                ntAddr = (tableBase + ((ty * hTiles + tx) << 1)) & 0xFFFF;
+                curTx = px >> 3;
+                curTy = py >> 3;
+                ntAddr = (tableBase + ((curTy * hTiles + curTx) << 1)) & 0xFFFF;
                 fineX = px & 7;
                 fineY = py & 7;
             }
@@ -491,11 +550,15 @@ public sealed class Vdp
             {
                 lastNtAddr = ntAddr;
                 ushort entry = (ushort)((vram[ntAddr] << 8) | vram[(ntAddr + 1) & 0xFFFF]);
-                tileBase = (entry & 0x7FF) << 5;
+                int tileIdx = entry & 0x7FF;
+                tileBase = tileIdx << 5;
                 hFlip = (entry & 0x0800) != 0;
                 vFlip = (entry & 0x1000) != 0;
-                palShift = (byte)(((entry >> 13) & 3) << 4);
+                int palRow = (entry >> 13) & 3;
+                palShift = (byte)(palRow << 4);
                 prio = (byte)((entry >> 15) & 1);
+
+                curHdSlot = texPack != null ? LookupTileSlotCached(texPack, tileIdx, palRow) : 0;
             }
 
             int fx = hFlip ? (7 - fineX) : fineX;
@@ -510,6 +573,8 @@ public sealed class Vdp
                     bgColor[x] = (byte)(palShift | pxVal);
                     bgPrio[x] = prio;
                     bgLayer[x] = layerId;
+                    if (texPack != null)
+                        _bgHdMeta[x] = curHdSlot != 0 ? PackHdMeta(curHdSlot, fx, fy, hFlip, vFlip, isSprite: false) : 0u;
                 }
             }
             else if (prio != 0 && sh)
@@ -575,14 +640,20 @@ public sealed class Vdp
                 int tileBase = w2 & 0x7FF;
                 bool hFlip = (w2 & 0x0800) != 0;
                 bool vFlip = (w2 & 0x1000) != 0;
-                byte palShift = (byte)(((w2 >> 13) & 3) << 4);
+                int palRow = (w2 >> 13) & 3;
+                byte palShift = (byte)(palRow << 4);
                 byte prio = (byte)((w2 >> 15) & 1);
                 bool isHudSprite = prio == 1 && sy >= 0 && sy < 50 && logicalX >= 220 && logicalX <= 320;
+
+                var texPack = CaptureHdLookup ? TexturePack : null;
+                if (texPack != null && texPack.LoadedTileCount == 0) texPack = null;
 
                 int row = y - sy;
                 if (vFlip) row = height - 1 - row;
                 int cellRow = row >> 3;
                 int fineY = row & 7;
+                int lastCellCol = -1;
+                int curSprSlot = 0;
 
                 for (int px = 0; px < width; px++)
                 {
@@ -603,6 +674,12 @@ public sealed class Vdp
                     int cIdx = (fineX & 1) == 0 ? (b >> 4) : (b & 0xF);
                     if (cIdx == 0) continue;
 
+                    if (texPack != null && cellCol != lastCellCol)
+                    {
+                        lastCellCol = cellCol;
+                        curSprSlot = LookupTileSlotCached(texPack, tile, palRow);
+                    }
+
                     if (_sprDrawn[screenX] != 0)
                     {
                         SpriteCollision = true;
@@ -613,6 +690,8 @@ public sealed class Vdp
                         _sprColor[screenX] = (byte)(palShift | cIdx);
                         _sprPrio[screenX] = prio;
                         _sprIsHud[screenX] = isHudSprite ? (byte)1 : (byte)0;
+                        if (texPack != null)
+                            _sprHdMeta[screenX] = curSprSlot != 0 ? PackHdMeta(curSprSlot, fineX, fineY, hFlip, vFlip, isSprite: true) : 0u;
                     }
                 }
             }
@@ -645,4 +724,73 @@ public sealed class Vdp
         SpriteOverflow = r.ReadBoolean(); SpriteCollision = r.ReadBoolean(); OddFrame = r.ReadBoolean();
         HIntCounter = r.ReadInt32();
     }
+
+    // ---- Texture Pack Canonical Tile Hashing & Lookup ------------------------------------------
+
+    /// <summary>
+    /// Computes deterministic XXHash64 over canonical unflipped 8x8 tile VRAM bytes + 16-entry palette row.
+    /// Shared cleanly between VDP runtime lookup and TexturePackDumper export.
+    /// </summary>
+    public static ulong ComputeTileCellHash(ReadOnlySpan<byte> vram, int tileIdx, ReadOnlySpan<ushort> cram, int palRow)
+    {
+        Span<byte> buf = stackalloc byte[64];
+        int tileBase = (tileIdx & 0x7FF) << 5;
+        if (tileBase + 32 <= vram.Length)
+            vram.Slice(tileBase, 32).CopyTo(buf);
+
+        int palBase = (palRow & 3) << 4;
+        for (int i = 0; i < 16; i++)
+        {
+            ushort c = (palBase + i) < cram.Length ? cram[palBase + i] : (ushort)0;
+            BinaryPrimitives.WriteUInt16LittleEndian(buf.Slice(32 + i * 2, 2), c);
+        }
+        return XxHash64.Compute(buf);
+    }
+
+    /// <summary>
+    /// Palette-color-independent deterministic XXHash64 over the 32 raw 4bpp VRAM bytes + palette row index.
+    /// Allows ROM-extracted sprites to match at runtime regardless of active CRAM fade or episode palette tweaks.
+    /// </summary>
+    public static ulong ComputeRawTileHash(ReadOnlySpan<byte> vram, int tileIdx, int palRow)
+    {
+        Span<byte> buf = stackalloc byte[33];
+        int tileBase = (tileIdx & 0x7FF) << 5;
+        bool anyNonZero = false;
+        if (tileBase + 32 <= vram.Length)
+        {
+            var src = vram.Slice(tileBase, 32);
+            src.CopyTo(buf);
+            for (int i = 0; i < 32; i++)
+            {
+                if (src[i] != 0) { anyNonZero = true; break; }
+            }
+        }
+        if (!anyNonZero) return 0;
+        buf[32] = (byte)(palRow & 3);
+        return XxHash64.Compute(buf);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int LookupTileSlotCached(TexturePackRuntime texPack, int tileIdx, int palRow)
+    {
+        int key = ((palRow & 3) << 11) | (tileIdx & 0x7FF);
+        if (_cellSlotStamp[key] == _hdFrameStamp)
+            return _cellSlotCache[key];
+
+        ulong exactH = ComputeTileCellHash(Vram, tileIdx, Cram, palRow);
+        ulong rawH = ComputeRawTileHash(Vram, tileIdx, palRow);
+        ushort slot = texPack.TryGetSlot(exactH, rawH, out ushort s) ? s : (ushort)0;
+        _cellSlotCache[key] = slot;
+        _cellSlotStamp[key] = _hdFrameStamp;
+        return slot;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint PackHdMeta(int slot, int fx, int fy, bool hFlip, bool vFlip, bool isSprite)
+        => (uint)(slot & 0x3FFF)
+        | ((uint)(fx & 7) << 14)
+        | ((uint)(fy & 7) << 17)
+        | (hFlip ? (1u << 20) : 0u)
+        | (vFlip ? (1u << 21) : 0u)
+        | (isSprite ? (1u << 24) : 0u);
 }

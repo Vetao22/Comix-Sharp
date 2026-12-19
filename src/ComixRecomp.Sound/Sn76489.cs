@@ -14,7 +14,7 @@ public sealed class Sn76489
 
     private readonly int[] _tone = new int[4];
     private readonly int[] _vol = new int[4];
-    private readonly int[] _cnt = new int[4];
+    private readonly double[] _cnt = new double[4];
     private readonly int[] _pol = { 1, 1, 1, 1 };
     private ushort _lfsr = 0x8000;
     private int _latchedReg;
@@ -22,7 +22,7 @@ public sealed class Sn76489
     public void Reset()
     {
         Array.Clear(_tone);
-        for (int i = 0; i < 4; i++) { _vol[i] = 15; _cnt[i] = 1; _pol[i] = 1; }
+        for (int i = 0; i < 4; i++) { _vol[i] = 15; _cnt[i] = 1.0; _pol[i] = 1; }
         _lfsr = 0x8000;
         _latchedReg = 0;
     }
@@ -46,38 +46,64 @@ public sealed class Sn76489
         }
     }
 
-    /// <summary>Advances the PSG by one Z80/16 tick (~223,721 Hz).</summary>
-    public int StepTick() => StepTicks(1);
+    /// <summary>Advances the PSG by one Z80/16 tick (~223,721.56 Hz).</summary>
+    public int StepTick() => StepSample(1.0);
 
     /// <summary>Advances the PSG by multiple Z80/16 ticks in one fast pass.</summary>
-    public int StepTicks(int ticks)
+    public int StepTicks(int ticks) => StepSample(ticks);
+
+    /// <summary>
+    /// Advances the PSG by an exact fractional number of Z80/16 ticks (e.g. 4.2 per YM2612 sample),
+    /// box-integrating polarity over the interval to maintain exact pitch and suppress aliasing.
+    /// </summary>
+    public int StepSample(double ticks)
     {
+        if (ticks <= 0.0) return 0;
+
         int sum = 0;
         for (int i = 0; i < 3; i++)
         {
-            int c = _cnt[i] - ticks;
-            if (c <= 0)
+            if (_tone[i] <= 1)
             {
-                int period = _tone[i] <= 0 ? 1 : _tone[i];
-                while (c <= 0)
+                sum += VolTable[_vol[i]];
+                continue;
+            }
+
+            double period = _tone[i];
+            double c = _cnt[i];
+            double rem = ticks;
+            double acc = 0.0;
+            while (rem > 0.0)
+            {
+                double dt = Math.Min(rem, c);
+                acc += _pol[i] * dt;
+                c -= dt;
+                rem -= dt;
+                if (c <= 1e-9)
                 {
                     c += period;
                     _pol[i] = -_pol[i];
                 }
             }
             _cnt[i] = c;
-            sum += _pol[i] * VolTable[_vol[i]];
+            sum += (int)Math.Round((acc / ticks) * VolTable[_vol[i]]);
         }
 
-        int nc = _cnt[3] - ticks;
-        if (nc <= 0)
+        int nf = _tone[3] & 3;
+        double nPeriod = nf switch { 0 => 0x10, 1 => 0x20, 2 => 0x40, _ => Math.Max(1, _tone[2]) };
+        bool white = (_tone[3] & 4) != 0;
+        double nc = _cnt[3];
+        double nRem = ticks;
+        double nAcc = 0.0;
+        while (nRem > 0.0)
         {
-            int nf = _tone[3] & 3;
-            int period = nf switch { 0 => 0x10, 1 => 0x20, 2 => 0x40, _ => Math.Max(1, _tone[2]) };
-            bool white = (_tone[3] & 4) != 0;
-            while (nc <= 0)
+            double dt = Math.Min(nRem, nc);
+            nAcc += ((_lfsr & 1) != 0 ? 1 : -1) * dt;
+            nc -= dt;
+            nRem -= dt;
+            if (nc <= 1e-9)
             {
-                nc += period;
+                nc += nPeriod;
                 _pol[3] = -_pol[3];
                 if (_pol[3] > 0)
                 {
@@ -87,7 +113,7 @@ public sealed class Sn76489
             }
         }
         _cnt[3] = nc;
-        sum += ((_lfsr & 1) != 0 ? 1 : -1) * VolTable[_vol[3]];
+        sum += (int)Math.Round((nAcc / ticks) * VolTable[_vol[3]]);
         return sum;
     }
 
@@ -97,9 +123,15 @@ public sealed class Sn76489
         w.Write(_lfsr); w.Write(_latchedReg);
     }
 
-    public void LoadState(BinaryReader r)
+    public void LoadState(BinaryReader r, int soundVersion = 3)
     {
-        for (int i = 0; i < 4; i++) { _tone[i] = r.ReadInt32(); _vol[i] = r.ReadInt32(); _cnt[i] = r.ReadInt32(); _pol[i] = r.ReadInt32(); }
+        for (int i = 0; i < 4; i++)
+        {
+            _tone[i] = r.ReadInt32();
+            _vol[i] = r.ReadInt32();
+            _cnt[i] = soundVersion >= 3 ? r.ReadDouble() : r.ReadInt32();
+            _pol[i] = r.ReadInt32();
+        }
         _lfsr = r.ReadUInt16(); _latchedReg = r.ReadInt32();
     }
 }

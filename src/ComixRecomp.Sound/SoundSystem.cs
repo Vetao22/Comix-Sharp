@@ -123,7 +123,8 @@ public sealed class SoundSystem : IZ80Bus
     void IZ80Bus.Out(ushort port, byte val) { }
 
     // ---- Emulation step ------------------------------------------------------------------------
-    private const double Z80PerYm = Z80Clock / Ym2612.NativeSampleRate; // ~67.20
+    private const double Z80PerYm = Z80Clock / Ym2612.NativeSampleRate; // 67.2 exact
+    private const double PsgTicksPerYm = Z80PerYm / 16.0;               // 4.2 exact
 
     public void RunCycles(int z80Cycles)
     {
@@ -137,7 +138,7 @@ public sealed class SoundSystem : IZ80Bus
             while (_ymAcc >= Z80PerYm)
             {
                 _ymAcc -= Z80PerYm;
-                _psgLatch = _psg.StepTicks(4);
+                _psgLatch = _psg.StepSample(PsgTicksPerYm);
                 _ym.StepSample(out int fmL, out int fmR);
                 float fl = (fmL * Enhancements.FmVolume + _psgLatch * Enhancements.PsgVolume) / 14336f;
                 float fr = (fmR * Enhancements.FmVolume + _psgLatch * Enhancements.PsgVolume) / 14336f;
@@ -175,7 +176,7 @@ public sealed class SoundSystem : IZ80Bus
 
     public void SaveState(BinaryWriter w)
     {
-        w.Write(2); // version
+        w.Write(3); // version (3: fractional double PSG counters)
         w.Write(_bank);
         w.Write(_z80Reset);
         w.Write(_busReq);
@@ -190,7 +191,7 @@ public sealed class SoundSystem : IZ80Bus
     public void LoadState(BinaryReader r)
     {
         int ver = r.ReadInt32();
-        if (ver != 2) throw new InvalidDataException($"Unsupported sound state version {ver}");
+        if (ver != 2 && ver != 3) throw new InvalidDataException($"Unsupported sound state version {ver}");
         _bank = r.ReadUInt32();
         _z80Reset = r.ReadBoolean();
         _busReq = r.ReadBoolean();
@@ -199,7 +200,7 @@ public sealed class SoundSystem : IZ80Bus
         r.Read(Z80Ram, 0, Z80Ram.Length);
         _z80.LoadState(r);
         _ym.LoadState(r);
-        _psg.LoadState(r);
+        _psg.LoadState(r, ver);
         _resampler.Reset();
         _enhancer.Reset();
         _ringWrite = _ringRead = _ringCount = 0;

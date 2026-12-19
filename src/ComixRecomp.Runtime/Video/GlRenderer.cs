@@ -1,5 +1,6 @@
 using System.Reflection;
 using ComixRecomp.Core.Config;
+using ComixRecomp.Core.TexturePack;
 using ComixRecomp.Core.Video;
 using Silk.NET.OpenGL;
 
@@ -17,6 +18,8 @@ public sealed unsafe class GlRenderer : IDisposable
     private uint _prevTex;
     private uint _currTex;
     private uint _layerTex;
+    private uint _hdLookupTex;
+    private uint _hdAtlasTex;
     private uint _interpFbo, _interpTex;
     private uint _upscaleFbo, _upscaleTex;
     private uint _bloomFboA, _bloomTexA;
@@ -30,8 +33,8 @@ public sealed unsafe class GlRenderer : IDisposable
     private readonly uint _aaProg;
 
     private readonly int _uInterpPrev, _uInterpCurr, _uInterpLayer, _uInterpAlpha, _uInterpEnabled, _uInterpSize;
-    private readonly int _uUpSrc, _uUpSrcSize, _uUpDstSize, _uUpFilter, _uUpRemaster, _uUpSat, _uUpInk, _uUpScan;
-    private readonly int _uUpVectorInk;
+    private readonly int _uUpSrc, _uUpHdLookup, _uUpHdAtlas, _uUpSrcSize, _uUpDstSize, _uUpFilter, _uUpRemaster, _uUpSat, _uUpInk, _uUpScan;
+    private readonly int _uUpVectorInk, _uUpUseHdAssets, _uUpDeDither;
     private readonly int _uBloomExtTex;
     private readonly int _uBlurTex, _uBlurTexel, _uBlurDir;
     private readonly int _uAaTex, _uAaBloomTex, _uAaSize, _uAaMode, _uAaBloomEn;
@@ -57,6 +60,8 @@ public sealed unsafe class GlRenderer : IDisposable
         _uInterpSize = _gl.GetUniformLocation(_interpProg, "uTexSize");
 
         _uUpSrc = _gl.GetUniformLocation(_upscaleProg, "uSourceTex");
+        _uUpHdLookup = _gl.GetUniformLocation(_upscaleProg, "uHdLookupTex");
+        _uUpHdAtlas = _gl.GetUniformLocation(_upscaleProg, "uHdAtlasTex");
         _uUpSrcSize = _gl.GetUniformLocation(_upscaleProg, "uSrcSize");
         _uUpDstSize = _gl.GetUniformLocation(_upscaleProg, "uDstSize");
         _uUpFilter = _gl.GetUniformLocation(_upscaleProg, "uFilter");
@@ -65,6 +70,8 @@ public sealed unsafe class GlRenderer : IDisposable
         _uUpInk = _gl.GetUniformLocation(_upscaleProg, "uInkStrength");
         _uUpScan = _gl.GetUniformLocation(_upscaleProg, "uScanlineIntensity");
         _uUpVectorInk = _gl.GetUniformLocation(_upscaleProg, "uVectorInk");
+        _uUpUseHdAssets = _gl.GetUniformLocation(_upscaleProg, "uUseTexturePack");
+        _uUpDeDither = _gl.GetUniformLocation(_upscaleProg, "uDeDither");
 
         _uBloomExtTex = _gl.GetUniformLocation(_bloomExtractProg, "uUpscaledTex");
         _uBlurTex = _gl.GetUniformLocation(_bloomBlurProg, "uTex");
@@ -77,8 +84,52 @@ public sealed unsafe class GlRenderer : IDisposable
         _uAaMode = _gl.GetUniformLocation(_aaProg, "uAaMode");
         _uAaBloomEn = _gl.GetUniformLocation(_aaProg, "uBloomEnabled");
 
+        _hdAtlasTex = CreateHdAtlasTexture();
         EnsureSourceTargets(srcWidth);
-        ResizeUpscaleTarget(Math.Clamp(renderScale, 1, 8));
+        int initScale = Math.Clamp(renderScale, 1, 8);
+        ResizeUpscaleTarget(_srcW * initScale, Vdp.ScreenHeight * initScale);
+    }
+
+    public void UploadHdAtlasTiles(TexturePackRuntime? runtime, int maxPerFrame = 256)
+    {
+        if (runtime == null || _hdAtlasTex == 0) return;
+        _gl.BindTexture(TextureTarget.Texture2D, _hdAtlasTex);
+
+        if (runtime.NeedsGpuClear)
+        {
+            const uint atlasPx = TexturePackRuntime.AtlasGridCols * TexturePackRuntime.AtlasTileSize;
+            _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8,
+                atlasPx, atlasPx, 0, PixelFormat.Rgba, PixelType.UnsignedByte, null);
+            runtime.NeedsGpuClear = false;
+        }
+
+        int uploaded = 0;
+        while (uploaded < maxPerFrame && runtime.TryDequeuePendingUpload(out var item))
+        {
+            if (item.Slot == 0 || item.Slot > TexturePackRuntime.MaxAtlasSlots) continue;
+            int s = item.Slot - 1;
+            int col = s & (TexturePackRuntime.AtlasGridCols - 1);
+            int row = s / TexturePackRuntime.AtlasGridCols;
+            fixed (byte* ptr = item.Rgba32)
+            {
+                _gl.TexSubImage2D(TextureTarget.Texture2D, 0,
+                    col * TexturePackRuntime.AtlasTileSize, row * TexturePackRuntime.AtlasTileSize,
+                    TexturePackRuntime.AtlasTileSize, TexturePackRuntime.AtlasTileSize,
+                    PixelFormat.Rgba, PixelType.UnsignedByte, ptr);
+            }
+            uploaded++;
+        }
+    }
+
+    public void UploadHdLookup(uint[] hdLookup)
+    {
+        if (_hdLookupTex == 0) return;
+        fixed (uint* pHd = hdLookup)
+        {
+            _gl.BindTexture(TextureTarget.Texture2D, _hdLookupTex);
+            _gl.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, (uint)_srcW, Vdp.ScreenHeight,
+                PixelFormat.RedInteger, PixelType.UnsignedInt, pHd);
+        }
     }
 
     public void ResetFrames(uint[] prevRgba, uint[] currRgba, byte[] layerMap, int srcWidth)
@@ -127,8 +178,19 @@ public sealed unsafe class GlRenderer : IDisposable
     public void Render(int winW, int winH, float alpha, GraphicsSettings gfx)
     {
         int scale = Math.Clamp(gfx.RenderScale, 1, 8);
-        if (_srcW * scale != _upscaleW || Vdp.ScreenHeight * scale != _upscaleH)
-            ResizeUpscaleTarget(scale);
+        float targetRatio = gfx.Aspect switch
+        {
+            AspectMode.Widescreen16x9 => 16f / 9f,
+            AspectMode.Widescreen16x10 => 16f / 10f,
+            AspectMode.Ultrawide21x9 => 21f / 9f,
+            AspectMode.SuperUltrawide32x9 => 32f / 9f,
+            AspectMode.Stretch when winH > 0 => Math.Clamp(winW / (float)winH, 0.5f, 4.0f),
+            _ => _srcW / (float)Vdp.ScreenHeight,
+        };
+        int targetUpH = Vdp.ScreenHeight * scale;
+        int targetUpW = Math.Clamp((int)Math.Round(targetUpH * targetRatio), _srcW * scale, 4096);
+        if (targetUpW != _upscaleW || targetUpH != _upscaleH)
+            ResizeUpscaleTarget(targetUpW, targetUpH);
 
         _gl.BindVertexArray(_emptyVao);
         _gl.Disable(EnableCap.Blend);
@@ -151,13 +213,19 @@ public sealed unsafe class GlRenderer : IDisposable
         _gl.Uniform2(_uInterpSize, (float)_srcW, (float)Vdp.ScreenHeight);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
-        // Pass 2: Upscale + Adaptive Vector Ink -> _upscaleFbo
+        // Pass 2: Upscale + Texture Pack Atlas + De-Dither + Adaptive Vector Ink -> _upscaleFbo
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _upscaleFbo);
         _gl.Viewport(0, 0, (uint)_upscaleW, (uint)_upscaleH);
         _gl.UseProgram(_upscaleProg);
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, _interpTex);
         _gl.Uniform1(_uUpSrc, 0);
+        _gl.ActiveTexture(TextureUnit.Texture1);
+        _gl.BindTexture(TextureTarget.Texture2D, _hdLookupTex);
+        _gl.Uniform1(_uUpHdLookup, 1);
+        _gl.ActiveTexture(TextureUnit.Texture2);
+        _gl.BindTexture(TextureTarget.Texture2D, _hdAtlasTex);
+        _gl.Uniform1(_uUpHdAtlas, 2);
         _gl.Uniform2(_uUpSrcSize, (float)_srcW, (float)Vdp.ScreenHeight);
         _gl.Uniform2(_uUpDstSize, (float)_upscaleW, (float)_upscaleH);
         _gl.Uniform1(_uUpFilter, (int)gfx.Filter);
@@ -166,6 +234,8 @@ public sealed unsafe class GlRenderer : IDisposable
         _gl.Uniform1(_uUpInk, gfx.InkStrength);
         _gl.Uniform1(_uUpScan, gfx.ScanlineIntensity);
         _gl.Uniform1(_uUpVectorInk, gfx.VectorInkOutline ? 1 : 0);
+        _gl.Uniform1(_uUpUseHdAssets, gfx.UseTexturePacks ? 1 : 0);
+        _gl.Uniform1(_uUpDeDither, gfx.DeDithering ? 1 : 0);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
         // Pass 2b/c/d: Selective Dynamic Bloom (quarter-res separable Gaussian)
@@ -238,6 +308,8 @@ public sealed unsafe class GlRenderer : IDisposable
         {
             AspectMode.Widescreen16x9 => 16f / 9f,
             AspectMode.Widescreen16x10 => 16f / 10f,
+            AspectMode.Ultrawide21x9 => 21f / 9f,
+            AspectMode.SuperUltrawide32x9 => 32f / 9f,
             AspectMode.Original4x3 => 4f / 3f,
             _ => srcW / (float)Vdp.ScreenHeight,
         };
@@ -260,18 +332,47 @@ public sealed unsafe class GlRenderer : IDisposable
         if (_prevTex != 0) _gl.DeleteTexture(_prevTex);
         if (_currTex != 0) _gl.DeleteTexture(_currTex);
         if (_layerTex != 0) _gl.DeleteTexture(_layerTex);
+        if (_hdLookupTex != 0) _gl.DeleteTexture(_hdLookupTex);
         if (_interpFbo != 0) _gl.DeleteFramebuffer(_interpFbo);
         if (_interpTex != 0) _gl.DeleteTexture(_interpTex);
 
         _prevTex = CreateTexture(_srcW, Vdp.ScreenHeight, TextureMinFilter.Nearest, TextureMagFilter.Nearest);
         _currTex = CreateTexture(_srcW, Vdp.ScreenHeight, TextureMinFilter.Nearest, TextureMagFilter.Nearest);
         _layerTex = CreateLayerTexture(_srcW, Vdp.ScreenHeight);
+        _hdLookupTex = CreateHdLookupTexture(_srcW, Vdp.ScreenHeight);
         _interpTex = CreateTexture(_srcW, Vdp.ScreenHeight, TextureMinFilter.Linear, TextureMagFilter.Linear);
         _interpFbo = CreateFbo(_interpTex);
         _upscaleW = 0;
     }
 
-    private void ResizeUpscaleTarget(int scale)
+    private uint CreateHdLookupTexture(int w, int h)
+    {
+        uint tex = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, tex);
+        _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.R32ui, (uint)w, (uint)h, 0,
+            PixelFormat.RedInteger, PixelType.UnsignedInt, null);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+        return tex;
+    }
+
+    private uint CreateHdAtlasTexture()
+    {
+        uint tex = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, tex);
+        const uint atlasPx = TexturePackRuntime.AtlasGridCols * TexturePackRuntime.AtlasTileSize;
+        _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8,
+            atlasPx, atlasPx, 0, PixelFormat.Rgba, PixelType.UnsignedByte, null);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+        return tex;
+    }
+
+    private void ResizeUpscaleTarget(int targetW, int targetH)
     {
         if (_upscaleFbo != 0) _gl.DeleteFramebuffer(_upscaleFbo);
         if (_upscaleTex != 0) _gl.DeleteTexture(_upscaleTex);
@@ -280,8 +381,8 @@ public sealed unsafe class GlRenderer : IDisposable
         if (_bloomFboB != 0) _gl.DeleteFramebuffer(_bloomFboB);
         if (_bloomTexB != 0) _gl.DeleteTexture(_bloomTexB);
 
-        _upscaleW = _srcW * scale;
-        _upscaleH = Vdp.ScreenHeight * scale;
+        _upscaleW = targetW;
+        _upscaleH = targetH;
         _upscaleTex = CreateTexture(_upscaleW, _upscaleH, TextureMinFilter.Linear, TextureMagFilter.Linear);
         _upscaleFbo = CreateFbo(_upscaleTex);
 
@@ -381,6 +482,8 @@ public sealed unsafe class GlRenderer : IDisposable
         _gl.DeleteTexture(_prevTex);
         _gl.DeleteTexture(_currTex);
         _gl.DeleteTexture(_layerTex);
+        _gl.DeleteTexture(_hdLookupTex);
+        _gl.DeleteTexture(_hdAtlasTex);
         _gl.DeleteTexture(_interpTex);
         _gl.DeleteTexture(_upscaleTex);
         _gl.DeleteTexture(_bloomTexA);

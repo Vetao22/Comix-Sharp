@@ -59,9 +59,11 @@ internal static class Program
         }
 
         byte[] rom = RomStore.Load();
-        if (RecompilerService.IsUpToDate(rom))
+        string sketchDir = Path.Combine(AppPaths.TexturePackDir, "sprites", "sketch");
+        bool hasSprites = Directory.Exists(sketchDir) && Directory.EnumerateFiles(sketchDir, "*.png").Any();
+        if (RecompilerService.IsUpToDate(rom) && File.Exists(AppPaths.TexturePackMetaPath) && hasSprites)
         {
-            Console.WriteLine("Prepare OK: native recompiled assembly already up to date.");
+            Console.WriteLine("Prepare OK: native recompiled assembly and texture pack already up to date.");
             return 0;
         }
 
@@ -109,8 +111,41 @@ internal static class Program
         if (shell.SettingsVm.ShaderPreviewImage == null)
             throw new InvalidOperationException("ShaderPreviewImage failed to render.");
 
-        Console.WriteLine($"SELFTEST OK (Root={shell.CurrentRoot.GetType().Name}, Assets=4, Preview={shell.SettingsVm.ShaderPreviewImage.PixelSize})");
+        VerifyInputRemapping();
+
+        Console.WriteLine($"SELFTEST OK (Root={shell.CurrentRoot.GetType().Name}, Assets=4, Preview={shell.SettingsVm.ShaderPreviewImage.PixelSize}, InputRemap=OK)");
         return 0;
+    }
+
+    private static void VerifyInputRemapping()
+    {
+        // Case 1: Remap Left -> A with A explicitly unbound (must NOT fall back to default A -> Key.A)
+        var s1 = new Core.Config.InputSettings();
+        s1.Keyboard["Left"] = "A";
+        s1.Keyboard["A"] = "";
+        var m1 = new Runtime.Input.InputMapper(s1);
+        if (!m1.KeyMap.TryGetValue(Core.Input.GenesisButtons.Left, out var kLeft1) || kLeft1 != Silk.NET.Input.Key.A)
+            throw new InvalidOperationException("Left was not mapped to Key.A");
+        if (m1.KeyMap.ContainsKey(Core.Input.GenesisButtons.A))
+            throw new InvalidOperationException("Button A remained bound after unbinding!");
+
+        // Case 2: Legacy duplicate Left -> A while A still holds "A" (remapped Left must win, never dual-function)
+        var s2 = new Core.Config.InputSettings();
+        s2.Keyboard["Left"] = "A";
+        var m2 = new Runtime.Input.InputMapper(s2);
+        int countKeyA = m2.KeyMap.Values.Count(k => k == Silk.NET.Input.Key.A);
+        if (countKeyA != 1 || m2.KeyMap[Core.Input.GenesisButtons.Left] != Silk.NET.Input.Key.A)
+            throw new InvalidOperationException("Duplicate Key.A binding leaked across buttons!");
+
+        // Case 3: Avalonia key name aliases -> Silk.NET Key
+        if (!Runtime.Input.InputMapper.TryParseKey("Return", out var kEnter) || kEnter != Silk.NET.Input.Key.Enter)
+            throw new InvalidOperationException("Alias Return -> Enter failed");
+        if (!Runtime.Input.InputMapper.TryParseKey("Back", out var kBack) || kBack != Silk.NET.Input.Key.Backspace)
+            throw new InvalidOperationException("Alias Back -> Backspace failed");
+        if (!Runtime.Input.InputMapper.TryParseKey("LeftShift", out var kLShift) || kLShift != Silk.NET.Input.Key.ShiftLeft)
+            throw new InvalidOperationException("Alias LeftShift -> ShiftLeft failed");
+        if (!Runtime.Input.InputMapper.TryParseKey("D1", out var kD1) || kD1 != Silk.NET.Input.Key.Number1)
+            throw new InvalidOperationException("Alias D1 -> Number1 failed");
     }
 
     private static string? GetArgValue(string[] args, string flag)

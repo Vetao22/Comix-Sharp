@@ -23,7 +23,7 @@ public sealed class ShellViewModel : ViewModelBase
 
     public ShellViewModel()
     {
-        HomeVm = new HomeViewModel(LaunchGameAsync, () => SelectTab(NavTab.Settings), () => SelectTab(NavTab.SaveStates));
+        HomeVm = new HomeViewModel(LaunchGameAsync, () => SelectTab(NavTab.Settings), () => SelectTab(NavTab.SaveStates), ProcessPendingTextures);
         SaveStatesVm = new SaveStatesViewModel(LaunchGameAsync);
         SettingsVm = new SettingsViewModel(ForceRecompile, ChangeRom, ShowToast);
         AboutVm = new AboutViewModel();
@@ -109,10 +109,10 @@ public sealed class ShellViewModel : ViewModelBase
         }, notice);
     }
 
-    private void ShowRecompile(byte[] rom)
+    private void ShowRecompile(byte[] rom, bool forceFullRecompile = false)
     {
         IsShellVisible = false;
-        var vm = new RecompileViewModel(rom, ShowMainShell, () => ShowOnboarding());
+        var vm = new RecompileViewModel(rom, ShowMainShell, () => ShowOnboarding(), forceFullRecompile);
         CurrentRoot = vm;
         _ = vm.StartAsync();
     }
@@ -145,7 +145,17 @@ public sealed class ShellViewModel : ViewModelBase
             ShowOnboarding("Internal ROM not found. Please provide your ROM again.");
             return;
         }
-        ShowRecompile(RomStore.Load());
+        ShowRecompile(RomStore.Load(), forceFullRecompile: true);
+    }
+
+    private void ProcessPendingTextures()
+    {
+        if (!RomStore.HasValidRom())
+        {
+            ShowOnboarding("Internal ROM not found. Please provide your ROM again.");
+            return;
+        }
+        ShowRecompile(RomStore.Load(), forceFullRecompile: false);
     }
 
     private void ChangeRom() => ShowOnboarding("Select a new Comix Zone (USA) ROM file.");
@@ -155,6 +165,13 @@ public sealed class ShellViewModel : ViewModelBase
         if (!RomStore.HasValidRom())
         {
             ShowOnboarding("The ROM was not found in the internal folder. Please provide it again.");
+            return;
+        }
+
+        byte[] rom = RomStore.Load();
+        if (!RecompilerService.IsUpToDate(rom))
+        {
+            ShowRecompile(rom, forceFullRecompile: false);
             return;
         }
 

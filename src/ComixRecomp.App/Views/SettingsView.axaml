@@ -121,12 +121,31 @@
                          FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
             </StackPanel>
 
-            <StackPanel Margin="0,0,14,2" Spacing="2">
+            <StackPanel Margin="0,0,14,10" Spacing="2">
               <CheckBox Content="High-Res OpenGL Particles" IsChecked="{Binding HdParticles}" FontWeight="SemiBold" />
               <TextBlock Text="Spawns native high-res sparks and inked smoke over genuine gameplay impact flashes."
                          FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
             </StackPanel>
+
+            <StackPanel Margin="0,0,0,10" Spacing="2">
+              <CheckBox Content="Mega Drive De-Dithering" IsChecked="{Binding DeDithering}" FontWeight="SemiBold" />
+              <TextBlock Text="Detects checkerboard and vertical-bar dithering patterns and converts them to smooth comic shading."
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+            </StackPanel>
+
+            <StackPanel Margin="0,0,14,2" Spacing="2">
+              <CheckBox Content="Custom HD Texture Pack (1x / 2x / 4x)" IsChecked="{Binding UseTexturePacks}" FontWeight="SemiBold" />
+              <TextBlock Text="Uses artist-edited RGBA PNGs from data/texturepack with automatic fallback and F2 in-game hot-reload."
+                         FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="26,0,0,0" />
+            </StackPanel>
           </UniformGrid>
+          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2,0,0">
+            <TextBlock Text="{Binding TexturePackSummary}" FontSize="11" Foreground="{StaticResource ComicCyanBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="comic-secondary" Margin="10,0,8,0" Padding="10,5" FontSize="11"
+                    Content="Open Folder" Command="{Binding OpenTexturePackFolderCommand}" />
+            <Button Grid.Column="2" Classes="comic-secondary" Padding="10,5" FontSize="11"
+                    Content="Export / Refresh Pack" Command="{Binding ExportTexturePackCommand}" />
+          </Grid>
         </StackPanel>
       </Border>
 

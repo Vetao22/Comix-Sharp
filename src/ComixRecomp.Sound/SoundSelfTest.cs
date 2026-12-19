@@ -9,6 +9,7 @@ public static class SoundSelfTest
         results.Add(TestZ80Neg());
         results.Add(TestYm440Hz());
         results.Add(TestYmDac());
+        results.Add(TestPsg440Hz());
         return results;
     }
 
@@ -120,5 +121,43 @@ public static class SoundSelfTest
         for (int i = 0; i < n; i++) minNeg = Math.Min(minNeg, buf[i * 2]);
         bool ok = maxPos > 0.05f && minNeg < -0.05f;
         return ("YM2612 Ch6 DAC", ok, $"maxPos={maxPos:F3}, minNeg={minNeg:F3}");
+    }
+
+    private static (string, bool, string) TestPsg440Hz()
+    {
+        var rom = new byte[0x8000];
+        var sys = new SoundSystem(rom, 48000);
+        sys.Enhancements.Remastered = false;
+        sys.Enhancements.MasterVolume = 1f;
+        sys.WriteReset(false);
+        sys.WriteBusRequest(true);
+
+        // SN76489 ch0 tone = 254 -> 3,579,545 / (32 * 254) ≈ 440.4 Hz
+        const int tone = 254;
+        sys.WritePsg((byte)(0x80 | (tone & 0x0F)));
+        sys.WritePsg((byte)((tone >> 4) & 0x3F));
+        sys.WritePsg(0x90); // ch0 full volume (attenuation 0)
+
+        var samples = new List<float>();
+        var buf = new float[2048];
+        for (int i = 0; i < 30; i++)
+        {
+            sys.RunCycles(59736);
+            int n = sys.ReadSamples(buf);
+            for (int j = 0; j < n; j++) samples.Add(buf[j * 2]);
+        }
+
+        double sumSq = 0;
+        int crossings = 0;
+        for (int i = 1; i < samples.Count; i++)
+        {
+            sumSq += samples[i] * samples[i];
+            if (samples[i - 1] <= 0 && samples[i] > 0) crossings++;
+        }
+        double rms = Math.Sqrt(sumSq / Math.Max(1, samples.Count));
+        double durSec = samples.Count / 48000.0;
+        double freq = crossings / Math.Max(0.001, durSec);
+        bool ok = rms > 0.02 && Math.Abs(freq - 440.4) / 440.4 < 0.015;
+        return ("SN76489 PSG 440 Hz tone", ok, $"RMS={rms:F4}, freq={freq:F1} Hz");
     }
 }

@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using ComixRecomp.Core;
+using ComixRecomp.Core.TexturePack;
 
 namespace ComixRecomp.Recompiler;
 
 public sealed partial class RecompilerService
 {
-    private RecompResult Recompile(byte[] rom, IProgress<RecompProgress>? progress, CancellationToken ct)
+    private RecompResult Recompile(byte[] rom, IProgress<RecompProgress>? progress, CancellationToken ct, bool forceFullRecompile)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -14,15 +15,32 @@ public sealed partial class RecompilerService
             AppPaths.EnsureAll();
             ct.ThrowIfCancellationRequested();
 
-            progress?.Report(new("Analyzing ROM", 0.12, "Verifying header and 68000 exception vectors..."));
+            progress?.Report(new("Analyzing ROM", 0.10, "Verifying header and 68000 exception vectors..."));
             string sha1 = Convert.ToHexString(SHA1.HashData(rom));
 
+            if (!forceFullRecompile && RecompCache.IsValid(rom, RecompilerVersion))
+            {
+                string sketchDir = Path.Combine(AppPaths.TexturePackDir, "sprites", "sketch");
+                bool hasSprites = Directory.Exists(sketchDir) && Directory.EnumerateFiles(sketchDir, "*.png").Any();
+                if (!File.Exists(AppPaths.TexturePackMetaPath) || !hasSprites)
+                    TexturePackInitializer.ExportInitialPack(rom, sha1, progress, ct);
+                else
+                    TexturePackDumper.EnsureHierarchy(AppPaths.TexturePackDir);
+
+                var prev = RecompCache.ReadManifest();
+                sw.Stop();
+                progress?.Report(new("Done", 1.0, $"Ready from cache in {sw.Elapsed.TotalSeconds:F2}s"));
+                return new RecompResult(true, "Loaded cached native assembly.",
+                    prev?.Functions ?? 0, prev?.Blocks ?? 0, prev?.Instructions ?? 0,
+                    sw.Elapsed, AppPaths.RecompAssemblyPath);
+            }
+
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new("Discovering code", 0.30, "Mapping functions, thread pointers, and TRAP #1 tables..."));
+            progress?.Report(new("Discovering code", 0.24, "Mapping functions, thread pointers, and TRAP #1 tables..."));
             var analysis = RomAnalyzer.Analyze(rom);
 
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new("Generating C#", 0.52,
+            progress?.Report(new("Generating C#", 0.40,
                 $"Emitting {analysis.Instructions.Count:N0} instructions across {analysis.Blocks.Count:N0} basic blocks..."));
             var files = CSharpEmitter.Emit(rom, analysis);
 
@@ -33,7 +51,7 @@ public sealed partial class RecompilerService
                 File.WriteAllText(Path.Combine(AppPaths.RecompSourceDir, name), src);
 
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new("Compiling with Roslyn", 0.78, $"Compiling {files.Count} C# units in Release mode..."));
+            progress?.Report(new("Compiling with Roslyn", 0.58, $"Compiling {files.Count} C# units in Release mode..."));
             var (ok, err) = RoslynCompiler.Compile(files, AppPaths.RecompAssemblyPath);
             if (!ok)
             {
@@ -42,7 +60,10 @@ public sealed partial class RecompilerService
             }
 
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new("Saving cache", 0.95, "Writing manifest and native assembly cache..."));
+            TexturePackInitializer.ExportInitialPack(rom, sha1, progress, ct);
+
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new("Saving cache", 0.98, "Writing manifest and native assembly cache..."));
             sw.Stop();
 
             RecompCache.WriteManifest(new RecompManifest

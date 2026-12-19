@@ -4,6 +4,7 @@ using ComixRecomp.Core;
 using ComixRecomp.Core.Config;
 using ComixRecomp.Core.Rom;
 using ComixRecomp.Core.SaveStates;
+using ComixRecomp.Core.TexturePack;
 using ComixRecomp.Core.Video;
 using ComixRecomp.Recompiler;
 using ComixRecomp.Runtime.Audio;
@@ -51,10 +52,17 @@ public static partial class GameHost
         if (options.CheatsOverride.HasValue) settings.Cheats.Enabled = options.CheatsOverride.Value;
 
         using var recompHandle = options.ForceInterpreter ? null : RecompiledAssemblyHandle.TryLoad();
+        var texturePack = new TexturePackRuntime(AppPaths.TexturePackDir);
+        if (settings.Graphics.UseTexturePacks)
+            texturePack.Reload();
+        var textureDumper = new TexturePackDumper(AppPaths.TexturePackDir);
+
         var machine = new GenesisMachine(rom, settings.Audio.OutputRate, recompHandle?.TryRun);
         machine.SetAspectMode(settings.Graphics.Aspect);
         machine.Joypad.SixButtonPort1 = true;
         machine.Cheats.Settings = settings.Cheats;
+        machine.Vdp.TexturePack = texturePack;
+        machine.Vdp.CaptureHdLookup = settings.Graphics.UseTexturePacks;
         ApplyAudioSettings(machine, settings.Audio);
 
         if (options.LoadSlot >= 0)
@@ -139,6 +147,8 @@ public static partial class GameHost
             using var fs = File.OpenRead(statePath);
             machine.LoadState(fs);
             renderer?.ResetFrames(machine.PreviousFramebuffer, machine.CurrentFramebuffer, machine.Vdp.LayerMap, machine.FrameWidth);
+            if (machine.Vdp.CaptureHdLookup)
+                renderer?.UploadHdLookup(machine.Vdp.HdLookupBuffer);
             particles?.Clear();
             wasInGameplay = false;
             ShowToast($"SAVE SLOT {slot} LOADED");
@@ -152,7 +162,11 @@ public static partial class GameHost
             var gl = GL.GetApi(window);
             window.VSync = useVSync;
             renderer = new GlRenderer(gl, machine.FrameWidth, settings.Graphics.RenderScale);
+            if (settings.Graphics.UseTexturePacks)
+                renderer.UploadHdAtlasTiles(texturePack, maxPerFrame: TexturePackRuntime.MaxAtlasSlots);
             renderer.ResetFrames(machine.PreviousFramebuffer, machine.CurrentFramebuffer, machine.Vdp.LayerMap, machine.FrameWidth);
+            if (machine.Vdp.CaptureHdLookup)
+                renderer.UploadHdLookup(machine.Vdp.HdLookupBuffer);
             hud = new HudOverlay(gl);
             particles = new ParticleSystem(gl);
 
@@ -198,7 +212,20 @@ public static partial class GameHost
                         return;
                     }
                     if (paused && key == Key.Q) { window.Close(); return; }
-                    if (key == Key.F4)
+                    if (key == Key.F2)
+                    {
+                        texturePack.Reload();
+                        renderer?.UploadHdAtlasTiles(texturePack, maxPerFrame: TexturePackRuntime.MaxAtlasSlots);
+                        machine.Vdp.CaptureHdLookup = settings.Graphics.UseTexturePacks;
+                        ShowToast($"TEXTURE PACK RELOADED ({texturePack.EditedEntryCount} EDITED)");
+                    }
+                    else if (key == Key.F3)
+                    {
+                        int added = textureDumper.DumpFrame(machine.Vdp, machine.Cpu.Ram, "VRAM/VDP");
+                        textureDumper.Save();
+                        ShowToast($"FRAME DUMPED (+{added} NEW ASSETS)");
+                    }
+                    else if (key == Key.F4)
                     {
                         settings.Cheats.Enabled = !settings.Cheats.Enabled;
                         settings.Save();
@@ -220,6 +247,7 @@ public static partial class GameHost
                     else if (key == Key.F9)
                     {
                         settings.Graphics.RemasterGraphics = !settings.Graphics.RemasterGraphics;
+                        machine.Vdp.CaptureHdLookup = settings.Graphics.UseTexturePacks;
                         settings.Save();
                         ShowToast(settings.Graphics.RemasterGraphics ? "REMASTER GFX: ON" : "ORIGINAL GFX");
                     }
@@ -315,7 +343,11 @@ public static partial class GameHost
                 }
 
                 if (steps > 0)
+                {
                     renderer?.UploadFrame(machine.CurrentFramebuffer, machine.Vdp.LayerMap, machine.FrameWidth);
+                    if (machine.Vdp.CaptureHdLookup)
+                        renderer?.UploadHdLookup(machine.Vdp.HdLookupBuffer);
+                }
 
                 if (settings.Graphics.HdParticles)
                 {
@@ -335,6 +367,8 @@ public static partial class GameHost
 
             int w = window.FramebufferSize.X;
             int h = window.FramebufferSize.Y;
+            if (texturePack.HasPendingUploads)
+                renderer?.UploadHdAtlasTiles(texturePack, maxPerFrame: 256);
             renderer?.Render(w, h, alpha, settings.Graphics);
             var vp = renderer?.LastViewport ?? (0, 0, w, h);
 
@@ -346,13 +380,14 @@ public static partial class GameHost
                 if (paused)
                 {
                     hud.Begin();
-                    hud.DrawRect(w * 0.5f - 190, h * 0.5f - 70, 380, 140, 0.08f, 0.08f, 0.12f, 0.90f);
+                    hud.DrawRect(w * 0.5f - 210, h * 0.5f - 82, 420, 164, 0.08f, 0.08f, 0.12f, 0.90f);
                     hud.End(w, h, false);
 
                     hud.Begin();
-                    hud.DrawText("PAUSED", w * 0.5f - 48, h * 0.5f - 45, 2f, 1f, 0.83f, 0f, 1f);
-                    hud.DrawText("ESC / START: RESUME", w * 0.5f - 125, h * 0.5f - 5, 1.5f, 1f, 1f, 1f, 1f);
-                    hud.DrawText("Q / BACK: RETURN TO LAUNCHER", w * 0.5f - 165, h * 0.5f + 25, 1.5f, 0.9f, 0.2f, 0.55f, 1f);
+                    hud.DrawText("PAUSED", w * 0.5f - 48, h * 0.5f - 58, 2f, 1f, 0.83f, 0f, 1f);
+                    hud.DrawText("ESC / START: RESUME", w * 0.5f - 125, h * 0.5f - 16, 1.5f, 1f, 1f, 1f, 1f);
+                    hud.DrawText("F2: RELOAD TEXTURES   F3: DUMP FRAME", w * 0.5f - 180, h * 0.5f + 12, 1.25f, 0.7f, 0.9f, 1f, 1f);
+                    hud.DrawText("Q / BACK: RETURN TO LAUNCHER", w * 0.5f - 165, h * 0.5f + 42, 1.5f, 0.9f, 0.2f, 0.55f, 1f);
                     hud.End(w, h, true);
                 }
                 else if (toastTimer > 0)

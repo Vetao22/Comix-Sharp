@@ -27,11 +27,20 @@ public static class AppPaths
     public static string SaveStateDir => Path.Combine(DataDir, "savestates");
     public static string SettingsPath => Path.Combine(DataDir, "settings.json");
     public static string RemasterDir => Path.Combine(DataDir, "remaster");
+    public static string TexturePackDir => Path.Combine(DataDir, "texturepack");
+    public static string TexturePackMetaPath => Path.Combine(TexturePackDir, "pack.json");
+    public static string TexturePackManifestPath => Path.Combine(TexturePackDir, "manifest.json");
+    public static string TexturePackCatalogPath => Path.Combine(TexturePackDir, "catalog.csv");
+    public static string TexturePackOverrideDir => Path.Combine(TexturePackDir, "override");
     public static string LogDir => Path.Combine(DataDir, "logs");
 
     public static void EnsureAll()
     {
-        foreach (var d in new[] { DataDir, RomDir, RecompDir, SaveStateDir, RemasterDir, LogDir })
+        foreach (var d in new[]
+        {
+            DataDir, RomDir, RecompDir, SaveStateDir, RemasterDir,
+            TexturePackDir, TexturePackOverrideDir, LogDir
+        })
             Directory.CreateDirectory(d);
     }
 }

@@ -2,13 +2,14 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using ComixRecomp.Core.Remaster;
 
 namespace ComixRecomp.App.Services;
 
 /// <summary>
 /// Generates a live 2x split-screen (Original vs Remastered) preview image in Settings
-/// from a real Comix Zone gameplay frame, reflecting Adaptive Vector Ink Outline,
-/// Selective Bloom, Saturation, and Scanlines.
+/// from a real Comix Zone gameplay frame, reflecting De-Dithering,
+/// Adaptive Vector Ink Outline, Selective Bloom, Saturation, and Scanlines.
 /// </summary>
 public sealed class ShaderPreviewRenderer
 {
@@ -18,6 +19,7 @@ public sealed class ShaderPreviewRenderer
     public const int PreviewHeight = 448;
 
     private byte[]? _baseBgra;
+    private byte[]? _deDitherBgra;
     private float[]? _smoothGrad;
     private float[]? _bloomR;
     private float[]? _bloomG;
@@ -30,7 +32,8 @@ public sealed class ShaderPreviewRenderer
         float saturation,
         float scanlineIntensity,
         bool vectorInk = true,
-        bool selectiveBloom = true)
+        bool selectiveBloom = true,
+        bool deDither = true)
     {
         EnsureInitialized();
         if (_baseBgra == null || _smoothGrad == null
@@ -43,7 +46,7 @@ public sealed class ShaderPreviewRenderer
         int ph = PreviewHeight;
         var outBytes = new byte[pw * ph * 4];
         byte[] origSrc = _baseBgra;
-        byte[] workSrc = _baseBgra;
+        byte[] workSrc = (deDither && _deDitherBgra != null) ? _deDitherBgra : _baseBgra;
         float[] gradArr = _smoothGrad;
         float[] blR = _bloomR;
         float[] blG = _bloomG;
@@ -71,42 +74,9 @@ public sealed class ShaderPreviewRenderer
                 byte origG = origSrc[sp + 1];
                 byte origR = origSrc[sp + 2];
 
-                float b = workSrc[sp] / 255f;
-                float g = workSrc[sp + 1] / 255f;
-                float r = workSrc[sp + 2] / 255f;
-
-                if (remaster)
-                {
-                    if (vectorInk)
-                    {
-                        float inkAmt = Math.Clamp(gradArr[srcIdx] * 0.85f * inkClamp, 0f, 0.90f);
-                        r = r + (0.03f - r) * inkAmt;
-                        g = g + (0.025f - g) * inkAmt;
-                        b = b + (0.045f - b) * inkAmt;
-                    }
-                    else
-                    {
-                        float inkMul = 1f - gradArr[srcIdx] * inkClamp * 0.32f;
-                        r *= inkMul;
-                        g *= inkMul;
-                        b *= inkMul;
-                    }
-
-                    float l = 0.299f * r + 0.587f * g + 0.114f * b;
-                    r = Math.Clamp(l + (r - l) * saturation, 0f, 1f);
-                    g = Math.Clamp(l + (g - l) * saturation, 0f, 1f);
-                    b = Math.Clamp(l + (b - l) * saturation, 0f, 1f);
-                }
-
-                if (selectiveBloom)
-                {
-                    float br = Math.Clamp(blR[srcIdx] * 0.72f, 0f, 0.85f);
-                    float bg = Math.Clamp(blG[srcIdx] * 0.72f, 0f, 0.85f);
-                    float bb = Math.Clamp(blB[srcIdx] * 0.72f, 0f, 0.85f);
-                    r = 1f - (1f - r) * (1f - br);
-                    g = 1f - (1f - g) * (1f - bg);
-                    b = 1f - (1f - b) * (1f - bb);
-                }
+                float baseB = workSrc[sp] / 255f;
+                float baseG = workSrc[sp + 1] / 255f;
+                float baseR = workSrc[sp + 2] / 255f;
 
                 for (int sub = 0; sub < 2; sub++)
                 {
@@ -131,7 +101,41 @@ public sealed class ShaderPreviewRenderer
                     for (int rowSub = 0; rowSub < 2; rowSub++)
                     {
                         int dp = rowSub == 0 ? dp0 : dp1;
-                        float pr = r, pg = g, pb = b;
+                        float pr = baseR, pg = baseG, pb = baseB;
+
+                        if (remaster)
+                        {
+                            float effInk = inkClamp;
+                            if (vectorInk)
+                            {
+                                float inkAmt = Math.Clamp(gradArr[srcIdx] * 0.85f * effInk, 0f, 0.90f);
+                                pr += (0.03f - pr) * inkAmt;
+                                pg += (0.025f - pg) * inkAmt;
+                                pb += (0.045f - pb) * inkAmt;
+                            }
+                            else
+                            {
+                                float inkMul = 1f - gradArr[srcIdx] * effInk * 0.32f;
+                                pr *= inkMul;
+                                pg *= inkMul;
+                                pb *= inkMul;
+                            }
+
+                            float l = 0.299f * pr + 0.587f * pg + 0.114f * pb;
+                            pr = Math.Clamp(l + (pr - l) * saturation, 0f, 1f);
+                            pg = Math.Clamp(l + (pg - l) * saturation, 0f, 1f);
+                            pb = Math.Clamp(l + (pb - l) * saturation, 0f, 1f);
+                        }
+
+                        if (selectiveBloom)
+                        {
+                            float br = Math.Clamp(blR[srcIdx] * 0.72f, 0f, 0.85f);
+                            float bg = Math.Clamp(blG[srcIdx] * 0.72f, 0f, 0.85f);
+                            float bb = Math.Clamp(blB[srcIdx] * 0.72f, 0f, 0.85f);
+                            pr = 1f - (1f - pr) * (1f - br);
+                            pg = 1f - (1f - pg) * (1f - bg);
+                            pb = 1f - (1f - pb) * (1f - bb);
+                        }
 
                         if (hasScanlines && rowSub == 1)
                         {
@@ -278,6 +282,27 @@ public sealed class ShaderPreviewRenderer
             _bloomR = blR;
             _bloomG = blG;
             _bloomB = blB;
+
+            // Precompute De-Dithered & AI 4x -> 2x super-sampled preview buffers
+            var srcRgba = new uint[count];
+            for (int i = 0; i < count; i++)
+            {
+                int p = i * 4;
+                srcRgba[i] = (uint)(bgra[p + 2] | (bgra[p + 1] << 8) | (bgra[p] << 16) | (0xFF << 24));
+            }
+
+            uint[] deDitherRgba = DitherRemover.RemoveDithering(srcRgba, SourceWidth, SourceHeight, hasAlpha: false);
+            var ddBgra = new byte[bgra.Length];
+            for (int i = 0; i < count; i++)
+            {
+                uint c = deDitherRgba[i];
+                int p = i * 4;
+                ddBgra[p] = (byte)((c >> 16) & 0xFF);
+                ddBgra[p + 1] = (byte)((c >> 8) & 0xFF);
+                ddBgra[p + 2] = (byte)(c & 0xFF);
+                ddBgra[p + 3] = 0xFF;
+            }
+            _deDitherBgra = ddBgra;
         }
         catch
         {

@@ -20,7 +20,8 @@
 
           <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left"
                       Orientation="Horizontal" Spacing="14" Margin="28,0,28,24">
-            <Button Classes="comic-primary" Padding="34,14" FontSize="17" Command="{Binding PlayCommand}">
+            <Button Classes="comic-primary" Padding="34,14" FontSize="17"
+                    IsEnabled="{Binding CanPlay}" Command="{Binding PlayCommand}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="18" Height="18" Foreground="#0E0E12" Data="M8,5.14V19.14L19,12.14L8,5.14Z" />
                 <TextBlock Text="PLAY" VerticalAlignment="Center" />
@@ -28,7 +29,7 @@
             </Button>
 
             <Button Classes="comic-secondary" Padding="24,14" FontSize="15"
-                    IsEnabled="{Binding HasLatestSave}" Command="{Binding ContinueCommand}"
+                    IsEnabled="{Binding CanContinue}" Command="{Binding ContinueCommand}"
                     Content="{Binding ContinueLabel}" />
           </StackPanel>
         </Grid>

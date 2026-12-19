@@ -31,10 +31,20 @@ public static class PngEncoder
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var fs = File.Create(path);
-        WriteRgba(fs, rgba, width, height);
+        WriteEncoded(fs, rgba, width, height, includeAlpha: false);
+    }
+
+    public static void SaveRgbaWithAlpha(string path, ReadOnlySpan<uint> rgba, int width, int height)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var fs = File.Create(path);
+        WriteEncoded(fs, rgba, width, height, includeAlpha: true);
     }
 
     public static void WriteRgba(Stream stream, ReadOnlySpan<uint> rgba, int width, int height)
+        => WriteEncoded(stream, rgba, width, height, includeAlpha: false);
+
+    private static void WriteEncoded(Stream stream, ReadOnlySpan<uint> rgba, int width, int height, bool includeAlpha)
     {
         stream.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
 
@@ -42,14 +52,15 @@ public static class PngEncoder
         BinaryPrimitives.WriteInt32BigEndian(ihdr[0..4], width);
         BinaryPrimitives.WriteInt32BigEndian(ihdr[4..8], height);
         ihdr[8] = 8;
-        ihdr[9] = 2; // RGB
+        ihdr[9] = includeAlpha ? (byte)6 : (byte)2;
         ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
         WriteChunk(stream, "IHDR"u8, ihdr);
 
+        int bpp = includeAlpha ? 4 : 3;
         using var idatMs = new MemoryStream();
         using (var zlib = new ZLibStream(idatMs, CompressionLevel.Fastest, leaveOpen: true))
         {
-            var row = new byte[1 + width * 3];
+            var row = new byte[1 + width * bpp];
             for (int y = 0; y < height; y++)
             {
                 row[0] = 0;
@@ -61,6 +72,8 @@ public static class PngEncoder
                     row[dst++] = (byte)(px & 0xFF);
                     row[dst++] = (byte)((px >> 8) & 0xFF);
                     row[dst++] = (byte)((px >> 16) & 0xFF);
+                    if (includeAlpha)
+                        row[dst++] = (byte)((px >> 24) & 0xFF);
                 }
                 zlib.Write(row);
             }

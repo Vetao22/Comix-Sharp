@@ -13,37 +13,46 @@ public sealed class HomeViewModel : ViewModelBase
     private readonly Func<GameLaunchOptions, Task> _launch;
     private readonly Action _goSettings;
     private readonly Action _goSaveStates;
+    private readonly Action _processTextures;
 
     private string _romStatus = "ROM verified";
     private string _buildInfo = "Cached native build";
     private string _statsSummary = "";
     private string _enhancementsSummary = "";
     private SaveStateInfo? _latestSave;
+    private bool _canPlay;
+    private bool _isTexturePackPending;
 
-    public HomeViewModel(Func<GameLaunchOptions, Task> launch, Action goSettings, Action goSaveStates)
+    public HomeViewModel(Func<GameLaunchOptions, Task> launch, Action goSettings, Action goSaveStates, Action processTextures)
     {
         _launch = launch;
         _goSettings = goSettings;
         _goSaveStates = goSaveStates;
+        _processTextures = processTextures;
 
-        PlayCommand = new AsyncRelayCommand(() => _launch(new GameLaunchOptions()));
+        PlayCommand = new AsyncRelayCommand(() => _launch(new GameLaunchOptions()), () => CanPlay);
         ContinueCommand = new AsyncRelayCommand(
             () => _launch(new GameLaunchOptions { LoadSlot = _latestSave?.Slot ?? -1 }),
-            () => HasLatestSave);
+            () => CanContinue);
         OpenSettingsCommand = new RelayCommand(_goSettings);
         OpenSavesCommand = new RelayCommand(_goSaveStates);
+        ProcessTexturesCommand = new RelayCommand(_processTextures, () => IsTexturePackPending);
     }
 
     public AsyncRelayCommand PlayCommand { get; }
     public AsyncRelayCommand ContinueCommand { get; }
     public RelayCommand OpenSettingsCommand { get; }
     public RelayCommand OpenSavesCommand { get; }
+    public RelayCommand ProcessTexturesCommand { get; }
 
     public string RomStatus { get => _romStatus; private set => SetField(ref _romStatus, value); }
     public string BuildInfo { get => _buildInfo; private set => SetField(ref _buildInfo, value); }
     public string StatsSummary { get => _statsSummary; private set => SetField(ref _statsSummary, value); }
     public string EnhancementsSummary { get => _enhancementsSummary; private set => SetField(ref _enhancementsSummary, value); }
     public bool HasLatestSave => _latestSave != null;
+    public bool CanPlay { get => _canPlay; private set => SetField(ref _canPlay, value); }
+    public bool CanContinue => CanPlay && HasLatestSave;
+    public bool IsTexturePackPending { get => _isTexturePackPending; private set => SetField(ref _isTexturePackPending, value); }
     public string ContinueLabel => _latestSave != null ? $"CONTINUE (Slot {_latestSave.Slot})" : "CONTINUE";
 
     public override void OnNavigatedTo() => Refresh();
@@ -57,15 +66,24 @@ public sealed class HomeViewModel : ViewModelBase
             .Where(s => s.Exists)
             .OrderByDescending(s => s.Timestamp)
             .FirstOrDefault();
-        OnPropertyChanged(nameof(HasLatestSave));
-        OnPropertyChanged(nameof(ContinueLabel));
-        ContinueCommand.RaiseCanExecuteChanged();
 
         var cfg = GameSettings.Load();
+        CanPlay = rom.IsOk;
+        IsTexturePackPending = false;
+
+        OnPropertyChanged(nameof(HasLatestSave));
+        OnPropertyChanged(nameof(CanContinue));
+        OnPropertyChanged(nameof(ContinueLabel));
+        PlayCommand.RaiseCanExecuteChanged();
+        ContinueCommand.RaiseCanExecuteChanged();
+        ProcessTexturesCommand.RaiseCanExecuteChanged();
+
         int baseW = cfg.Graphics.Aspect switch
         {
             AspectMode.Widescreen16x9 => 400,
             AspectMode.Widescreen16x10 => 360,
+            AspectMode.Ultrawide21x9 => 523,
+            AspectMode.SuperUltrawide32x9 => 796,
             _ => 320,
         };
         string res = $"{baseW * cfg.Graphics.RenderScale}x{224 * cfg.Graphics.RenderScale}";

@@ -1,9 +1,15 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text.Json;
 using Avalonia.Media.Imaging;
 using ComixRecomp.App.Mvvm;
 using ComixRecomp.App.Services;
+using ComixRecomp.Core;
 using ComixRecomp.Core.Config;
+using ComixRecomp.Core.Rom;
+using ComixRecomp.Core.TexturePack;
 using ComixRecomp.Core.Video;
+using ComixRecomp.Recompiler;
 
 namespace ComixRecomp.App.ViewModels;
 
@@ -64,6 +70,8 @@ public sealed class SettingsViewModel : ViewModelBase
         ResetDefaultsCommand = new RelayCommand(ResetDefaults);
         ForceRecompileCommand = new RelayCommand(_onForceRecompile);
         ChangeRomCommand = new RelayCommand(_onChangeRom);
+        OpenTexturePackFolderCommand = new RelayCommand(OpenTexturePackFolder);
+        ExportTexturePackCommand = new AsyncRelayCommand(ExportTexturePackAsync);
 
         RebuildKeyBindings();
         RefreshShaderPreview();
@@ -92,6 +100,8 @@ public sealed class SettingsViewModel : ViewModelBase
     public RelayCommand ResetDefaultsCommand { get; }
     public RelayCommand ForceRecompileCommand { get; }
     public RelayCommand ChangeRomCommand { get; }
+    public RelayCommand OpenTexturePackFolderCommand { get; }
+    public AsyncRelayCommand ExportTexturePackCommand { get; }
 
     // ---- Graphics -------------------------------------------------------------------------------
     public int RenderScale
@@ -99,7 +109,21 @@ public sealed class SettingsViewModel : ViewModelBase
         get => _settings.Graphics.RenderScale;
         set { _settings.Graphics.RenderScale = Math.Clamp(value, 1, 8); OnPropertyChanged(); OnPropertyChanged(nameof(ResolutionLabel)); ScheduleSave(); }
     }
-    public string ResolutionLabel => $"{Vdp.ScreenWidth * RenderScale} × {Vdp.ScreenHeight * RenderScale} px ({RenderScale}x)";
+    public string ResolutionLabel
+    {
+        get
+        {
+            int baseW = Aspect switch
+            {
+                AspectMode.Widescreen16x9 => 400,
+                AspectMode.Widescreen16x10 => 360,
+                AspectMode.Ultrawide21x9 => 523,
+                AspectMode.SuperUltrawide32x9 => 796,
+                _ => Vdp.ScreenWidth,
+            };
+            return $"{baseW * RenderScale} × {Vdp.ScreenHeight * RenderScale} px ({RenderScale}x)";
+        }
+    }
 
     public UpscaleFilter Filter { get => _settings.Graphics.Filter; set { _settings.Graphics.Filter = value; OnPropertyChanged(); ScheduleSave(); } }
     public AntiAliasing AntiAliasing { get => _settings.Graphics.AntiAliasing; set { _settings.Graphics.AntiAliasing = value; OnPropertyChanged(); ScheduleSave(); } }
@@ -147,13 +171,34 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool VectorInkOutline { get => _settings.Graphics.VectorInkOutline; set { _settings.Graphics.VectorInkOutline = value; OnPropertyChanged(); RefreshShaderPreview(); ScheduleSave(); } }
     public bool SelectiveBloom { get => _settings.Graphics.SelectiveBloom; set { _settings.Graphics.SelectiveBloom = value; OnPropertyChanged(); RefreshShaderPreview(); ScheduleSave(); } }
     public bool HdParticles { get => _settings.Graphics.HdParticles; set { _settings.Graphics.HdParticles = value; OnPropertyChanged(); ScheduleSave(); } }
+    public bool DeDithering { get => _settings.Graphics.DeDithering; set { _settings.Graphics.DeDithering = value; OnPropertyChanged(); RefreshShaderPreview(); ScheduleSave(); } }
+
+    public string TexturePackSummary
+    {
+        get
+        {
+            if (!File.Exists(AppPaths.TexturePackManifestPath))
+                return "Texture Pack folder is ready at data/texturepack. Export / Refresh or press F3 in-game to extract 32-bit RGBA assets.";
+            try
+            {
+                var manifest = JsonSerializer.Deserialize<TexturePackManifest>(File.ReadAllText(AppPaths.TexturePackManifestPath));
+                int total = manifest?.Entries.Count ?? 0;
+                int edited = manifest?.Entries.Values.Count(e => string.Equals(e.Status, TextureStatus.Edited, StringComparison.OrdinalIgnoreCase)) ?? 0;
+                return $"Texture Pack Ready: {total:N0} unique RGBA assets ({edited:N0} edited) in data/texturepack. F2 hot-reloads in-game.";
+            }
+            catch
+            {
+                return "Texture Pack folder ready at data/texturepack (press F2 in-game to reload).";
+            }
+        }
+    }
 
     public WriteableBitmap? ShaderPreviewImage { get => _shaderPreviewImage; private set => SetField(ref _shaderPreviewImage, value); }
     public string InkStrengthLabel => $"{(int)Math.Round(InkStrength * 100)}%";
     public string SaturationLabel => $"{Saturation:F2}x";
     public string ScanlineLabel => $"{(int)Math.Round(ScanlineIntensity * 100)}%";
     public string PreviewCaption => RemasterGraphics
-        ? $"Remaster ON • Ink {InkStrengthLabel} • Saturation {SaturationLabel} • Scanlines {ScanlineLabel}"
+        ? $"Remaster ON • {(DeDithering ? "De-Dither" : "Raw")} • Ink {InkStrengthLabel} • Sat {SaturationLabel}"
         : $"Remaster OFF (Original colors) • Scanlines {ScanlineLabel}";
 
     // ---- Audio ----------------------------------------------------------------------------------
@@ -197,15 +242,79 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool CheatUnlimitedContinues { get => _settings.Cheats.UnlimitedContinues; set { _settings.Cheats.UnlimitedContinues = value; OnPropertyChanged(); ScheduleSave(); } }
     public string CustomParCodes { get => _settings.Cheats.CustomParCodes; set { _settings.Cheats.CustomParCodes = value ?? ""; OnPropertyChanged(); ScheduleSave(); } }
 
+    public static string NormalizeKeyName(string keyName) => keyName switch
+    {
+        "Return" => "Enter",
+        "Back" => "Backspace",
+        "LeftShift" => "ShiftLeft",
+        "RightShift" => "ShiftRight",
+        "LeftCtrl" => "ControlLeft",
+        "RightCtrl" => "ControlRight",
+        "LeftAlt" => "AltLeft",
+        "RightAlt" => "AltRight",
+        "D0" => "Number0",
+        "D1" => "Number1",
+        "D2" => "Number2",
+        "D3" => "Number3",
+        "D4" => "Number4",
+        "D5" => "Number5",
+        "D6" => "Number6",
+        "D7" => "Number7",
+        "D8" => "Number8",
+        "D9" => "Number9",
+        "NumPad0" => "Keypad0",
+        "NumPad1" => "Keypad1",
+        "NumPad2" => "Keypad2",
+        "NumPad3" => "Keypad3",
+        "NumPad4" => "Keypad4",
+        "NumPad5" => "Keypad5",
+        "NumPad6" => "Keypad6",
+        "NumPad7" => "Keypad7",
+        "NumPad8" => "Keypad8",
+        "NumPad9" => "Keypad9",
+        _ => keyName,
+    };
+
     public bool TryCaptureKey(string keyName)
     {
         if (_listeningItem == null) return false;
-        _listeningItem.KeyName = keyName;
+
+        if (string.Equals(keyName, "Escape", StringComparison.OrdinalIgnoreCase))
+        {
+            _listeningItem.IsListening = false;
+            _listeningItem = null;
+            OnPropertyChanged(nameof(IsListeningForKey));
+            return true;
+        }
+
+        string normalized = NormalizeKeyName(keyName);
+        var cleared = new List<string>();
+
+        foreach (var item in KeyBindings)
+        {
+            if (ReferenceEquals(item, _listeningItem)) continue;
+            if (_settings.Input.Keyboard.TryGetValue(item.ButtonName, out string? existing) &&
+                !string.IsNullOrWhiteSpace(existing) &&
+                string.Equals(NormalizeKeyName(existing), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.Input.Keyboard[item.ButtonName] = "";
+                item.KeyName = "Unbound";
+                cleared.Add(item.DisplayName);
+            }
+        }
+
+        _listeningItem.KeyName = normalized;
         _listeningItem.IsListening = false;
-        _settings.Input.Keyboard[_listeningItem.ButtonName] = keyName;
+        _settings.Input.Keyboard[_listeningItem.ButtonName] = normalized;
+        string targetDisplay = _listeningItem.DisplayName;
         _listeningItem = null;
         OnPropertyChanged(nameof(IsListeningForKey));
-        ScheduleSave();
+
+        _saveDebounce?.Cancel();
+        _settings.Save();
+
+        if (cleared.Count > 0)
+            _notify($"{targetDisplay} set to {normalized} (unbound from {string.Join(", ", cleared)}).");
         return true;
     }
 
@@ -230,7 +339,8 @@ public sealed class SettingsViewModel : ViewModelBase
         foreach (var (k, lbl) in defs)
         {
             string val = _settings.Input.Keyboard.GetValueOrDefault(k, "");
-            KeyBindings.Add(new KeyBindItem(k, lbl, val, BeginListen));
+            string displayVal = string.IsNullOrWhiteSpace(val) ? "Unbound" : NormalizeKeyName(val);
+            KeyBindings.Add(new KeyBindItem(k, lbl, displayVal, BeginListen));
         }
     }
 
@@ -252,8 +362,42 @@ public sealed class SettingsViewModel : ViewModelBase
             (float)Saturation,
             (float)ScanlineIntensity,
             VectorInkOutline,
-            SelectiveBloom);
+            SelectiveBloom,
+            DeDithering);
         OnPropertyChanged(nameof(PreviewCaption));
+        OnPropertyChanged(nameof(TexturePackSummary));
+    }
+
+    private void OpenTexturePackFolder()
+    {
+        try
+        {
+            TexturePackDumper.EnsureHierarchy(AppPaths.TexturePackDir);
+            Process.Start(new ProcessStartInfo(AppPaths.TexturePackDir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _notify($"Could not open folder: {ex.Message}");
+        }
+    }
+
+    private async Task ExportTexturePackAsync()
+    {
+        if (!RomStore.HasValidRom())
+        {
+            _notify("Internal ROM not found. Provide your ROM first.");
+            return;
+        }
+        try
+        {
+            int count = await new RecompilerService().RefreshTexturePackAsync(RomStore.Load());
+            OnPropertyChanged(nameof(TexturePackSummary));
+            _notify($"Texture Pack refreshed: {count:N0} unique RGBA assets in data/texturepack.");
+        }
+        catch (Exception ex)
+        {
+            _notify($"Texture Pack refresh failed: {ex.Message}");
+        }
     }
 
     private void ScheduleSave()

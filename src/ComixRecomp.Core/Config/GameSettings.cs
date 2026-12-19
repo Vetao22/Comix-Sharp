@@ -5,14 +5,14 @@ namespace ComixRecomp.Core.Config;
 
 public enum UpscaleFilter { Nearest, SharpBilinear, Xbr, ScaleFx, Mmpx }
 public enum AntiAliasing { None, Fxaa, Smaa }
-public enum AspectMode { Widescreen16x9, Widescreen16x10, Original4x3, PixelPerfect, Stretch }
+public enum AspectMode { Widescreen16x9, Widescreen16x10, Ultrawide21x9, SuperUltrawide32x9, Original4x3, PixelPerfect, Stretch }
 public enum AudioProfile { Original, Remastered }
 public enum GamepadLayout { Standard, GenesisSixButton }
 
 public sealed class GraphicsSettings
 {
-    /// <summary>Internal render scale (1 = base resolution, 3 = 1200x672 at 16:9, 4 = 1600x896 ...).</summary>
-    public int RenderScale { get; set; } = 3;
+    /// <summary>Internal render scale (1 = base resolution, 4 = 1600x896 at 16:9 matching 4x HD atlas).</summary>
+    public int RenderScale { get; set; } = 4;
     public UpscaleFilter Filter { get; set; } = UpscaleFilter.Xbr;
     public AntiAliasing AntiAliasing { get; set; } = AntiAliasing.Smaa;
     public AspectMode Aspect { get; set; } = AspectMode.Widescreen16x9;
@@ -36,6 +36,7 @@ public sealed class GraphicsSettings
     public bool VectorInkOutline { get; set; } = true;
     public bool SelectiveBloom { get; set; } = true;
     public bool HdParticles { get; set; } = true;
+    public bool DeDithering { get; set; } = true;
 }
 
 public sealed class AudioSettings
