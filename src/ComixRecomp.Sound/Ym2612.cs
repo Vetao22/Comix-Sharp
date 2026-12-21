@@ -23,7 +23,19 @@ public sealed class Ym2612
         new[] { 2,2,2,2,2,3,3,3,4,4,4,5,5,6,6,7,8,8,9,10,11,12,13,15,16,17,19,20,22,22,22,22 },
     };
     private static readonly int[] LfoSteps = { 108, 77, 71, 67, 62, 44, 8, 5 };
-    private static readonly int[] AmsShifts = { 8, 4, 2, 1 };
+    private static readonly int[] AmsShifts = { 8, 3, 1, 0 };
+    // Standard YM2612 quarter-wave LFO PM depth table [pms 0..7, step 0..7]
+    private static readonly byte[,] LfoPmBase =
+    {
+        { 0, 0, 0, 0, 0, 0, 0, 0 },
+        { 0, 0, 0, 0, 1, 1, 1, 1 },
+        { 0, 0, 0, 1, 1, 1, 2, 2 },
+        { 0, 0, 1, 1, 2, 2, 3, 3 },
+        { 0, 0, 1, 2, 2, 2, 3, 4 },
+        { 0, 0, 2, 3, 4, 4, 5, 6 },
+        { 0, 0, 4, 6, 8, 8, 10, 12 },
+        { 0, 0, 8, 12, 16, 16, 20, 24 },
+    };
 
     // Authentic 16-row YM2612 hardware EG increment table covering rates 0..63
     private static readonly int[] EgStepShift = new int[64];
@@ -56,7 +68,9 @@ public sealed class Ym2612
             if (r < 2) { EgStepShift[r] = 11; EgRateRow[r] = 0; }
             else if (r < 4) { EgStepShift[r] = 11; EgRateRow[r] = 2; }
             else if (r < 48) { EgStepShift[r] = 11 - ((r - 4) >> 2); EgRateRow[r] = 2 + (r & 3); }
-            else if (r < 60) { EgStepShift[r] = 0; EgRateRow[r] = 6 + (r - 48) * 8 / 12; }
+            else if (r < 52) { EgStepShift[r] = 0; EgRateRow[r] = 2 + (r - 48); }
+            else if (r < 56) { EgStepShift[r] = 0; EgRateRow[r] = 6 + (r - 52); }
+            else if (r < 60) { EgStepShift[r] = 0; EgRateRow[r] = 10 + (r - 56); }
             else if (r < 62) { EgStepShift[r] = 0; EgRateRow[r] = 14; }
             else { EgStepShift[r] = 0; EgRateRow[r] = 15; }
         }
@@ -75,6 +89,7 @@ public sealed class Ym2612
         public int Output;
         public int Dt, Mul, Tl, Ks, Ar, Dr, Sr, Rr, Sl, SsgEg;
         public bool Am;
+        public bool SsgInv;
     }
 
     private struct Channel
@@ -202,13 +217,17 @@ public sealed class Ym2612
                 _timerBVal = val;
                 break;
             case 0x27:
-                _ch3Special = (val & 0xC0) != 0;
-                if ((val & 0x10) != 0) _status &= 0xFE;
-                if ((val & 0x20) != 0) _status &= 0xFD;
-                if ((val & 1) != 0 && (_timerCtrl & 1) == 0) _timerACnt = _timerAVal;
-                if ((val & 2) != 0 && (_timerCtrl & 2) == 0) { _timerBCnt = _timerBVal; _timerBSub = 0; }
-                _timerCtrl = val;
-                break;
+                {
+                    bool prevCh3Special = _ch3Special;
+                    _ch3Special = (val & 0xC0) != 0;
+                    if (_ch3Special != prevCh3Special) UpdateChPhase(2);
+                    if ((val & 0x10) != 0) _status &= 0xFE;
+                    if ((val & 0x20) != 0) _status &= 0xFD;
+                    if ((val & 1) != 0 && (_timerCtrl & 1) == 0) _timerACnt = _timerAVal;
+                    if ((val & 2) != 0 && (_timerCtrl & 2) == 0) { _timerBCnt = _timerBVal; _timerBSub = 0; }
+                    _timerCtrl = val;
+                    break;
+                }
             case 0x28:
                 {
                     int ch = (val & 3) + ((val & 4) != 0 ? 3 : 0);
@@ -230,6 +249,7 @@ public sealed class Ym2612
         if (on)
         {
             op.Phase = 0;
+            op.SsgInv = false;
             op.State = EgState.Attack;
             int ar = EffectiveRate(op.Ar, op.Ks, _ch[ch].KeyCode);
             if (ar >= 62)
@@ -240,6 +260,9 @@ public sealed class Ym2612
         }
         else if (op.State != EgState.Off)
         {
+            if ((op.SsgEg & 8) != 0 && (((op.SsgEg & 4) != 0) ^ op.SsgInv))
+                op.EgLevel = Math.Clamp(0x200 - op.EgLevel, 0, 1023);
+            op.SsgInv = false;
             op.State = EgState.Release;
         }
     }
@@ -264,7 +287,7 @@ public sealed class Ym2612
         int slot = reg & 0xFC;
         if (bank == 0 && (slot == 0xA8 || slot == 0xAC))
         {
-            int idx = (reg & 3) switch { 1 => 0, 2 => 1, 0 => 2, _ => 3 };
+            int idx = (reg & 3) switch { 1 => 0, 0 => 1, 2 => 2, _ => 3 };
             if (slot == 0xAC)
             {
                 _ch3FnumLatch = val;
@@ -313,24 +336,39 @@ public sealed class Ym2612
         for (int o = 0; o < 4; o++) UpdateOpPhase(ch, o);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ComputeKeyCode(int fnum, int block)
+    {
+        int kc = block << 2;
+        if ((fnum & 0x400) != 0) kc |= ((fnum & 0x380) != 0) ? 3 : 2;
+        else if ((fnum & 0x380) == 0x380) kc |= 1;
+        return kc;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ComputePhaseInc(int fnum, int block, int kc, int dt, int mul)
+    {
+        int freq = (fnum << block) >> 1;
+        int dtVal = DetuneTable[dt & 3][kc & 31];
+        if ((dt & 4) != 0) freq -= dtVal; else freq += dtVal;
+        freq &= 0x1FFFF;
+        uint inc = mul == 0 ? (uint)(freq >> 1) : (uint)(freq * mul);
+        return inc & 0xFFFFF;
+    }
+
     private void UpdateOpPhase(int ch, int o)
     {
         int fnum = _ch[ch].Fnum;
         int block = _ch[ch].Block;
+        int kc = _ch[ch].KeyCode;
         if (ch == 2 && _ch3Special && o < 3)
         {
             fnum = _ch3Fnum[o];
             block = _ch3Block[o];
+            kc = ComputeKeyCode(fnum, block);
         }
-        int freq = (fnum << block) >> 1;
         int idx = ch * 4 + o;
-        int dt = _op[idx].Dt;
-        int dtVal = DetuneTable[dt & 3][_ch[ch].KeyCode & 31];
-        if ((dt & 4) != 0) freq -= dtVal; else freq += dtVal;
-        freq &= 0x1FFFF;
-        int mul = _op[idx].Mul;
-        uint inc = mul == 0 ? (uint)(freq >> 1) : (uint)(freq * mul);
-        _op[idx].PhaseInc = inc & 0xFFFFF;
+        _op[idx].PhaseInc = ComputePhaseInc(fnum, block, kc, _op[idx].Dt, _op[idx].Mul);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -401,6 +439,7 @@ public sealed class Ym2612
         for (int o = 0; o < 4; o++)
         {
             ref var op = ref _op[b + o];
+            bool ssg = (op.SsgEg & 8) != 0;
             switch (op.State)
             {
                 case EgState.Attack:
@@ -429,9 +468,12 @@ public sealed class Ym2612
                         if (rate > 0 && (_egStep & ((1 << shift) - 1)) == 0)
                         {
                             int inc = EgInc[EgRateRow[rate], (_egStep >> shift) & 7];
+                            if (ssg && op.EgLevel < 0x200) inc *= 4;
                             op.EgLevel = Math.Min(1023, op.EgLevel + inc);
                             int sl = op.Sl == 15 ? 992 : op.Sl << 5;
-                            if (op.EgLevel >= sl)
+                            if (ssg && op.EgLevel >= 0x200)
+                                StepSsgWrap(ref op, kc);
+                            else if (op.EgLevel >= sl)
                             {
                                 op.EgLevel = sl;
                                 op.State = EgState.Sustain;
@@ -446,8 +488,12 @@ public sealed class Ym2612
                         if (rate > 0 && (_egStep & ((1 << shift) - 1)) == 0)
                         {
                             int inc = EgInc[EgRateRow[rate], (_egStep >> shift) & 7];
+                            if (ssg && op.EgLevel < 0x200) inc *= 4;
                             op.EgLevel = Math.Min(1023, op.EgLevel + inc);
-                            if (op.EgLevel >= 1023) op.State = EgState.Off;
+                            if (ssg && op.EgLevel >= 0x200)
+                                StepSsgWrap(ref op, kc);
+                            else if (op.EgLevel >= 1023)
+                                op.State = EgState.Off;
                         }
                         break;
                     }
@@ -468,14 +514,66 @@ public sealed class Ym2612
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StepSsgWrap(ref Operator op, int kc)
+    {
+        if ((op.SsgEg & 1) != 0) // Hold
+        {
+            if ((op.SsgEg & 2) != 0) op.SsgInv = true;
+            op.EgLevel = 0x200;
+        }
+        else // Loop
+        {
+            if ((op.SsgEg & 2) != 0) op.SsgInv = !op.SsgInv;
+            op.EgLevel = 0;
+            if (EffectiveRate(op.Ar, op.Ks, kc) >= 62)
+                op.State = op.Sl == 0 ? EgState.Sustain : EgState.Decay;
+            else
+                op.State = EgState.Attack;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int EvalOperator(int c, int o, int mod)
     {
         ref var op = ref _op[c * 4 + o];
-        op.Phase = (op.Phase + op.PhaseInc) & 0xFFFFF;
+        uint phaseInc = op.PhaseInc;
+        int pms = _ch[c].Pms;
+        if (_lfoEnable && pms > 0)
+        {
+            int fnum = _ch[c].Fnum;
+            int block = _ch[c].Block;
+            int kc = _ch[c].KeyCode;
+            if (c == 2 && _ch3Special && o < 3)
+            {
+                fnum = _ch3Fnum[o];
+                block = _ch3Block[o];
+                kc = ComputeKeyCode(fnum, block);
+            }
+            int lfoPmStep = (_lfoPhase >> 2) & 0x1F;
+            int step = lfoPmStep & 7;
+            if ((lfoPmStep & 8) != 0) step = 7 - step;
+            int acc = LfoPmBase[pms, step] << 1; // 11-bit fnum units (PMS=7 -> ±79.3 cents)
+            int fnumHigh = fnum >> 4;
+            int delta = 0;
+            if ((fnumHigh & 0x40) != 0) delta += acc;
+            if ((fnumHigh & 0x20) != 0) delta += acc >> 1;
+            if ((fnumHigh & 0x10) != 0) delta += acc >> 2;
+            if ((fnumHigh & 0x08) != 0) delta += acc >> 3;
+            if ((fnumHigh & 0x04) != 0) delta += acc >> 4;
+            if ((fnumHigh & 0x02) != 0) delta += acc >> 5;
+            if ((fnumHigh & 0x01) != 0) delta += acc >> 6;
+            if ((lfoPmStep & 16) != 0) delta = -delta;
+            int modFnum = Math.Clamp(fnum + delta, 0, 0x7FF);
+            phaseInc = ComputePhaseInc(modFnum, block, kc, op.Dt, op.Mul);
+        }
+        op.Phase = (op.Phase + phaseInc) & 0xFFFFF;
         if (op.EgLevel >= 1020) { op.Output = 0; return 0; }
 
         int phase = (int)((op.Phase >> 10) + mod) & 1023;
-        int atten = op.EgLevel + (op.Tl << 3);
+        int egOut = op.EgLevel;
+        if ((op.SsgEg & 8) != 0 && (((op.SsgEg & 4) != 0) ^ op.SsgInv))
+            egOut = (0x200 - egOut) & 0x3FF;
+        int atten = egOut + (op.Tl << 3);
         if (_lfoEnable && op.Am && _ch[c].Ams > 0)
         {
             int lfoTri = _lfoPhase < 64 ? _lfoPhase * 2 : (127 - _lfoPhase) * 2;
@@ -498,49 +596,59 @@ public sealed class Ym2612
         o0.Prev0 = s1;
 
         int s2, s3, s4;
+        int outSample;
         switch (ch.Algo)
         {
             case 0:
-                s2 = EvalOperator(c, 1, s1 >> 1);
-                s3 = EvalOperator(c, 2, s2 >> 1);
-                s4 = EvalOperator(c, 3, s3 >> 1);
-                return s4;
+                s2 = EvalOperator(c, 1, s1);
+                s3 = EvalOperator(c, 2, s2);
+                s4 = EvalOperator(c, 3, s3);
+                outSample = s4;
+                break;
             case 1:
                 s2 = EvalOperator(c, 1, 0);
-                s3 = EvalOperator(c, 2, (s1 + s2) >> 1);
-                s4 = EvalOperator(c, 3, s3 >> 1);
-                return s4;
+                s3 = EvalOperator(c, 2, s1 + s2);
+                s4 = EvalOperator(c, 3, s3);
+                outSample = s4;
+                break;
             case 2:
                 s2 = EvalOperator(c, 1, 0);
-                s3 = EvalOperator(c, 2, s2 >> 1);
-                s4 = EvalOperator(c, 3, (s1 + s3) >> 1);
-                return s4;
+                s3 = EvalOperator(c, 2, s2);
+                s4 = EvalOperator(c, 3, s1 + s3);
+                outSample = s4;
+                break;
             case 3:
-                s2 = EvalOperator(c, 1, s1 >> 1);
+                s2 = EvalOperator(c, 1, s1);
                 s3 = EvalOperator(c, 2, 0);
-                s4 = EvalOperator(c, 3, (s2 + s3) >> 1);
-                return s4;
+                s4 = EvalOperator(c, 3, s2 + s3);
+                outSample = s4;
+                break;
             case 4:
-                s2 = EvalOperator(c, 1, s1 >> 1);
+                s2 = EvalOperator(c, 1, s1);
                 s3 = EvalOperator(c, 2, 0);
-                s4 = EvalOperator(c, 3, s3 >> 1);
-                return s2 + s4;
+                s4 = EvalOperator(c, 3, s3);
+                outSample = s2 + s4;
+                break;
             case 5:
-                s2 = EvalOperator(c, 1, s1 >> 1);
-                s3 = EvalOperator(c, 2, s1 >> 1);
-                s4 = EvalOperator(c, 3, s1 >> 1);
-                return s2 + s3 + s4;
+                s2 = EvalOperator(c, 1, s1);
+                s3 = EvalOperator(c, 2, s1);
+                s4 = EvalOperator(c, 3, s1);
+                outSample = s2 + s3 + s4;
+                break;
             case 6:
-                s2 = EvalOperator(c, 1, s1 >> 1);
+                s2 = EvalOperator(c, 1, s1);
                 s3 = EvalOperator(c, 2, 0);
                 s4 = EvalOperator(c, 3, 0);
-                return s2 + s3 + s4;
+                outSample = s2 + s3 + s4;
+                break;
             default:
                 s2 = EvalOperator(c, 1, 0);
                 s3 = EvalOperator(c, 2, 0);
                 s4 = EvalOperator(c, 3, 0);
-                return s1 + s2 + s3 + s4;
+                outSample = s1 + s2 + s3 + s4;
+                break;
         }
+        return Math.Clamp(outSample, -4096, 4095);
     }
 
     public void SaveState(BinaryWriter w)
@@ -599,6 +707,7 @@ public sealed class Ym2612
                 op.Dt = r.ReadInt32(); op.Mul = r.ReadInt32(); op.Tl = r.ReadInt32(); op.Ks = r.ReadInt32();
                 op.Ar = r.ReadInt32(); op.Dr = r.ReadInt32(); op.Sr = r.ReadInt32(); op.Rr = r.ReadInt32();
                 op.Sl = r.ReadInt32(); op.SsgEg = r.ReadInt32(); op.Am = r.ReadBoolean();
+                op.SsgInv = false;
             }
         }
     }

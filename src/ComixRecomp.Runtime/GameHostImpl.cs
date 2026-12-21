@@ -94,6 +94,7 @@ public static partial class GameHost
 
         bool wasInGameplay = false;
         bool initialWindowApplied = false;
+        bool isFullscreen = settings.Graphics.Fullscreen;
 
         int currentSlot = Math.Clamp(options.LoadSlot >= 0 ? options.LoadSlot : 0, 0, SaveStateManager.SlotCount - 1);
         bool paused = false;
@@ -241,6 +242,8 @@ public static partial class GameHost
                         settings.Graphics.Aspect = values[idx];
                         machine.SetAspectMode(settings.Graphics.Aspect);
                         renderer?.ResetFrames(machine.PreviousFramebuffer, machine.CurrentFramebuffer, machine.Vdp.LayerMap, machine.FrameWidth);
+                        if (machine.Vdp.CaptureHdLookup)
+                            renderer?.UploadHdLookup(machine.Vdp.HdLookupBuffer);
                         settings.Save();
                         ShowToast($"ASPECT: {settings.Graphics.Aspect.ToString().ToUpperInvariant()}");
                     }
@@ -261,8 +264,27 @@ public static partial class GameHost
                     }
                     else if (key == Key.F11)
                     {
-                        window.WindowState = window.WindowState == WindowState.Fullscreen ? WindowState.Maximized : WindowState.Fullscreen;
-                        settings.Graphics.Fullscreen = window.WindowState == WindowState.Fullscreen;
+                        isFullscreen = !isFullscreen;
+                        if (isFullscreen)
+                        {
+                            window.WindowState = WindowState.Fullscreen;
+                        }
+                        else
+                        {
+                            window.WindowState = WindowState.Normal;
+                            int targetW = settings.Graphics.WindowWidth;
+                            int targetH = settings.Graphics.WindowHeight;
+                            if (window.Monitor != null)
+                            {
+                                var monSize = window.Monitor.Bounds.Size;
+                                targetW = Math.Clamp(targetW, 640, Math.Max(640, monSize.X - 40));
+                                targetH = Math.Clamp(targetH, 480, Math.Max(480, monSize.Y - 80));
+                            }
+                            window.Size = new Vector2D<int>(targetW, targetH);
+                            window.Center();
+                            window.WindowState = WindowState.Maximized;
+                        }
+                        settings.Graphics.Fullscreen = isFullscreen;
                         settings.Save();
                         UpdateWindowTitle();
                     }
@@ -477,5 +499,6 @@ public static partial class GameHost
         e.StereoWidth = cfg.StereoWidth;
         e.Reverb = cfg.Reverb;
         e.BassBoost = cfg.BassBoost;
+        e.SeparateSfxChannels = cfg.SeparateSfxChannels;
     }
 }

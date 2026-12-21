@@ -9,6 +9,7 @@ public sealed class SoundEnhancements
     public float BassBoost { get; set; } = 0.2f;
     public float FmVolume { get; set; } = 1.0f;
     public float PsgVolume { get; set; } = 0.6f;
+    public bool SeparateSfxChannels { get; set; } = true;
 }
 
 /// <summary>

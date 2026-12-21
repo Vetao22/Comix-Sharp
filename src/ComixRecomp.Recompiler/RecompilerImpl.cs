@@ -37,12 +37,13 @@ public sealed partial class RecompilerService
 
             ct.ThrowIfCancellationRequested();
             progress?.Report(new("Discovering code", 0.24, "Mapping functions, thread pointers, and TRAP #1 tables..."));
-            var analysis = RomAnalyzer.Analyze(rom);
+            var patchedRom = ComixRecomp.Core.Rom.WidescreenRomPatcher.CreatePatchedCopy(rom);
+            var analysis = RomAnalyzer.Analyze(patchedRom);
 
             ct.ThrowIfCancellationRequested();
             progress?.Report(new("Generating C#", 0.40,
                 $"Emitting {analysis.Instructions.Count:N0} instructions across {analysis.Blocks.Count:N0} basic blocks..."));
-            var files = CSharpEmitter.Emit(rom, analysis);
+            var files = CSharpEmitter.Emit(patchedRom, analysis);
 
             if (Directory.Exists(AppPaths.RecompSourceDir))
                 Directory.Delete(AppPaths.RecompSourceDir, recursive: true);

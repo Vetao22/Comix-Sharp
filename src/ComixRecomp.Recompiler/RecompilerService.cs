@@ -18,7 +18,7 @@ public sealed record RecompResult(
 public sealed partial class RecompilerService
 {
     /// <summary>Bump whenever generated code semantics change so caches get rebuilt.</summary>
-    public const int RecompilerVersion = 4;
+    public const int RecompilerVersion = 6;
 
     /// <summary>True when a cached recompiled assembly exists for this ROM (never blocked by texture packs).</summary>
     public static bool IsUpToDate(byte[] rom)

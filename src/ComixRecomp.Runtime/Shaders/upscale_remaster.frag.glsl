@@ -192,22 +192,22 @@ void main()
         vec2 topDownCoord = vec2(vUv.x, 1.0 - vUv.y) * uSrcSize;
         ivec2 srcCoord = clamp(ivec2(floor(topDownCoord)), ivec2(0), ivec2(uSrcSize) - 1);
         uint meta = texelFetch(uHdLookupTex, srcCoord, 0).r;
-        uint slot = meta & 0x3FFFu;
+        uint slot = meta & 0xFFFFu;
 
         if (slot > 0u)
         {
-            uint fx = (meta >> 14) & 7u;
-            uint fy = (meta >> 17) & 7u;
-            bool hFlip = ((meta >> 20) & 1u) != 0u;
-            bool vFlip = ((meta >> 21) & 1u) != 0u;
-            uint shade = (meta >> 22) & 3u;
+            uint fx = (meta >> 16) & 7u;
+            uint fy = (meta >> 19) & 7u;
+            bool hFlip = ((meta >> 22) & 1u) != 0u;
+            bool vFlip = ((meta >> 23) & 1u) != 0u;
+            uint shade = (meta >> 24) & 3u;
 
             vec2 sub = fract(topDownCoord);
             float tx = float(fx) + (hFlip ? (1.0 - sub.x) : sub.x);
             float ty = float(fy) + (vFlip ? (1.0 - sub.y) : sub.y);
             vec2 cellUv = clamp(vec2(tx, ty) / 8.0, vec2(0.015625), vec2(0.984375));
             uint s = slot - 1u;
-            vec2 atlasUv = (vec2(float(s & 127u), float(s >> 7u)) + cellUv) / 128.0;
+            vec2 atlasUv = (vec2(float(s & 255u), float(s >> 8u)) + cellUv) / 256.0;
 
             vec4 hd = texture(uHdAtlasTex, atlasUv);
             if (shade == 1u)

@@ -10,6 +10,8 @@ public static class SoundSelfTest
         results.Add(TestYm440Hz());
         results.Add(TestYmDac());
         results.Add(TestPsg440Hz());
+        results.Add(TestSampleRateAccuracy());
+        results.Add(TestYmLfoPms());
         return results;
     }
 
@@ -159,5 +161,88 @@ public static class SoundSelfTest
         double freq = crossings / Math.Max(0.001, durSec);
         bool ok = rms > 0.02 && Math.Abs(freq - 440.4) / 440.4 < 0.015;
         return ("SN76489 PSG 440 Hz tone", ok, $"RMS={rms:F4}, freq={freq:F1} Hz");
+    }
+
+    private static (string, bool, string) TestSampleRateAccuracy()
+    {
+        // Z80 executes a continuous tight 7-cycle loop (JR -2 = 12 cycles, LD A,0 = 7 cycles)
+        // that used to overshoot on every RunCycles(182)/RunCycles(46) slice.
+        var rom = new byte[0x8000];
+        var sys = new SoundSystem(rom, 48000);
+        sys.WriteReset(true);
+        sys.WriteBusRequest(true);
+        byte[] prog = { 0x3E, 0x00, 0x18, 0xFC }; // LD A,0; JR -4
+        Array.Copy(prog, sys.Z80Ram, prog.Length);
+        sys.WriteBusRequest(false);
+        sys.WriteReset(false);
+
+        var buf = new float[2048];
+        int totalFrames = 0;
+        for (int f = 0; f < 60; f++)
+        {
+            for (int line = 0; line < 262; line++)
+            {
+                sys.RunCycles(182);
+                sys.RunCycles(46);
+            }
+            while (true)
+            {
+                int n = sys.ReadSamples(buf);
+                if (n <= 0) break;
+                totalFrames += n;
+            }
+        }
+        double perFrame = totalFrames / 60.0;
+        bool ok = Math.Abs(perFrame - 801.0) <= 8.0;
+        return ("Z80/Audio sample-rate accuracy", ok, $"{perFrame:F2} samples/frame (target ~801.0)");
+    }
+
+    private static (string, bool, string) TestYmLfoPms()
+    {
+        var rom = new byte[0x8000];
+        var sys = new SoundSystem(rom, 48000);
+        sys.Enhancements.Remastered = false;
+        sys.Enhancements.MasterVolume = 1f;
+        sys.WriteReset(false);
+        sys.WriteBusRequest(true);
+
+        void Ym(byte r, byte v) { sys.Write68k(0xA04000, r); sys.Write68k(0xA04001, v); }
+        Ym(0x22, 0x0F); // LFO enable, fastest freq (7)
+        Ym(0xB0, 0x07);
+        Ym(0xB4, 0xC7); // L+R, PMS=7 (max vibrato)
+        Ym(0x30, 0x01); Ym(0x34, 0x01); Ym(0x38, 0x01); Ym(0x3C, 0x01);
+        Ym(0x40, 0x7F); Ym(0x44, 0x7F); Ym(0x48, 0x7F); Ym(0x4C, 0x10);
+        Ym(0x50, 0x1F); Ym(0x54, 0x1F); Ym(0x58, 0x1F); Ym(0x5C, 0x1F);
+        Ym(0x80, 0x0F); Ym(0x84, 0x0F); Ym(0x88, 0x0F); Ym(0x8C, 0x0F);
+        Ym(0xA4, (4 << 3) | (1083 >> 8));
+        Ym(0xA0, 1083 & 0xFF);
+        Ym(0x28, 0x80);
+
+        var samples = new List<float>();
+        var buf = new float[2048];
+        for (int i = 0; i < 30; i++)
+        {
+            sys.RunCycles(59736);
+            int n = sys.ReadSamples(buf);
+            for (int j = 0; j < n; j++) samples.Add(buf[j * 2]);
+        }
+
+        // Measure min/max instantaneous period across zero crossings to confirm vibrato modulation
+        var periods = new List<int>();
+        int lastCross = -1;
+        for (int i = 1; i < samples.Count; i++)
+        {
+            if (samples[i - 1] <= 0 && samples[i] > 0)
+            {
+                if (lastCross >= 0 && i - lastCross > 50 && i - lastCross < 200)
+                    periods.Add(i - lastCross);
+                lastCross = i;
+            }
+        }
+        int minP = periods.Count > 0 ? periods.Min() : 0;
+        int maxP = periods.Count > 0 ? periods.Max() : 0;
+        int spread = maxP - minP;
+        bool ok = periods.Count > 50 && spread >= 4 && spread <= 25;
+        return ("YM2612 LFO PMS vibrato", ok, $"periods={periods.Count}, min={minP}, max={maxP}, spread={spread}");
     }
 }

@@ -13,8 +13,8 @@ namespace ComixRecomp.Core.TexturePack;
 public sealed class TexturePackRuntime
 {
     public const int AtlasTileSize = 32; // 4x (32x32) per 8x8 tile
-    public const int AtlasGridCols = 128; // 128x128 grid -> 4096x4096 2D texture = 16,384 slots
-    public const int MaxAtlasSlots = (AtlasGridCols * AtlasGridCols) - 1; // 16383
+    public const int AtlasGridCols = 256; // 256x256 grid -> 8192x8192 2D texture = 65,536 slots
+    public const int MaxAtlasSlots = (AtlasGridCols * AtlasGridCols) - 1; // 65535
 
     private readonly string _packDir;
     private readonly Dictionary<ulong, ushort> _cellToSlot = new();

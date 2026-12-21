@@ -69,9 +69,9 @@ public sealed unsafe class OpenAlAudioOutput : IDisposable
     {
         if (!IsAvailable || _al == null || _disposed) return;
 
-        // Keep maximum audio lag bounded (~85ms)
-        if (sound.AvailableSamples > 4096)
-            sound.TrimBuffer(2048);
+        // Keep maximum audio lag bounded (~128ms) with headroom for OS frame jitter
+        if (sound.AvailableSamples > 6144)
+            sound.TrimBuffer(3072);
 
         // Initial pre-buffer fill (up to 4 full 512-frame chunks)
         while (_queuedInit < 4 && sound.AvailableSamples >= ChunkFrames)

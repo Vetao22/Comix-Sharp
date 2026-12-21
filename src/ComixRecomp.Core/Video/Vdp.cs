@@ -9,7 +9,7 @@ public sealed class Vdp
 {
     public const int ScreenWidth = 320;
     public const int ScreenHeight = 224;
-    public const int MaxViewportWidth = 400; // 16:9 widescreen (400x224)
+    public const int MaxViewportWidth = 400; // 16:9 widescreen (400x224, within 68k sprite-culling margin)
 
     // Authentic Mega Drive non-linear 3-bit DAC lookup tables
     private static readonly byte[] NormalLut = { 0, 52, 87, 116, 144, 172, 206, 255 };
@@ -28,6 +28,7 @@ public sealed class Vdp
     /// <summary>Optional per-pixel HD texture atlas lookup metadata packed for OpenGL upscaling.</summary>
     public uint[] HdLookupBuffer { get; private set; } = new uint[ScreenWidth * ScreenHeight];
     public bool CaptureHdLookup { get; set; }
+    public bool AllowWidescreenExpand { get; set; } = true;
     public TexturePackRuntime? TexturePack { get; set; }
 
     private readonly uint[,] _palRgba = new uint[3, 64];
@@ -71,6 +72,18 @@ public sealed class Vdp
     private readonly uint[] _bgHdMeta = new uint[MaxViewportWidth];
     private readonly uint[] _sprHdMeta = new uint[MaxViewportWidth];
 
+    // Per-column world-coordinate tracking to mask stale/wrapped nametable columns in widescreen
+    private readonly int[] _colWorldHA = new int[128];
+    private readonly int[] _colWorldHB = new int[128];
+    private readonly int[] _colWorldVA = new int[128];
+    private readonly int[] _colWorldVB = new int[128];
+    private readonly bool[] _colValidA = new bool[128];
+    private readonly bool[] _colValidB = new bool[128];
+    private int _prevCamPxA, _prevCamPxB, _worldCamPxA, _worldCamPxB;
+    private int _prevCamPyA, _prevCamPyB, _worldCamPyA, _worldCamPyB;
+    private bool _camTrackInit;
+    private readonly byte[] _colMasked = new byte[MaxViewportWidth];
+
     public void SetViewportWidth(int width)
     {
         int w = width >= 380 ? 400 : width >= 340 ? 360 : 320;
@@ -91,6 +104,7 @@ public sealed class Vdp
         Array.Clear(LayerMap);
         Array.Clear(HdLookupBuffer);
         Array.Clear(_cellSlotStamp);
+        InvalidateWidescreenColumns();
         _hdLastAtlasVersion = -1;
         for (int i = 0; i < 64; i++) UpdateCramColor(i);
         _code = 0; _addr = 0; _pending = false; _dmaFillPending = false; _readBuf = 0;
@@ -341,6 +355,8 @@ public sealed class Vdp
 
         if (!DisplayEnabled)
         {
+            if (y == 0)
+                InvalidateWidescreenColumns();
             uint bg = _palRgba[0, backdropIdx];
             Array.Fill(Framebuffer, bg, rowOff, vpW);
             Array.Clear(LayerMap, rowOff, vpW);
@@ -396,8 +412,59 @@ public sealed class Vdp
         bool wDown = (Regs[18] & 0x80) != 0;
         bool fullRowWin = wDown ? (y >= wvp) : (y < wvp);
 
-        RenderPlane(y, activeW, xOffset, planeBBase, hTiles, hMask, vMask, hScrollB, colVScroll, 1, false, 0, false, 0, 0, winTilesW, 64);
-        RenderPlane(y, activeW, xOffset, planeABase, hTiles, hMask, vMask, hScrollA, colVScroll, 0, true, winBase, fullRowWin, whp, wRight ? 1 : 0, winTilesW, 128);
+        if (y == 0)
+        {
+            bool screenBlack = true;
+            for (int i = 0; i < 64; i++)
+            {
+                if (Cram[i] != 0) { screenBlack = false; break; }
+            }
+            if (screenBlack || !AllowWidescreenExpand)
+            {
+                InvalidateWidescreenColumns();
+            }
+            else
+            {
+                int vScrollA = Vsram[0] & vMask;
+                int vScrollB = Vsram[1] & vMask;
+                int camPxA = (-hScrollA) & hMask;
+                int camPxB = (-hScrollB) & hMask;
+                int hSize = hMask + 1;
+                int vSize = vMask + 1;
+
+                if (!_camTrackInit)
+                {
+                    _prevCamPxA = _worldCamPxA = camPxA;
+                    _prevCamPxB = _worldCamPxB = camPxB;
+                    _prevCamPyA = _worldCamPyA = vScrollA;
+                    _prevCamPyB = _worldCamPyB = vScrollB;
+                    _camTrackInit = true;
+                }
+                else
+                {
+                    _worldCamPxA += UnwrapDelta(camPxA - _prevCamPxA, hSize);
+                    _worldCamPxB += UnwrapDelta(camPxB - _prevCamPxB, hSize);
+                    _worldCamPyA += UnwrapDelta(vScrollA - _prevCamPyA, vSize);
+                    _worldCamPyB += UnwrapDelta(vScrollB - _prevCamPyB, vSize);
+                    _prevCamPxA = camPxA;
+                    _prevCamPxB = camPxB;
+                    _prevCamPyA = vScrollA;
+                    _prevCamPyB = vScrollB;
+                }
+
+                SeedActiveColumns(_colValidA, _colWorldHA, _colWorldVA, _worldCamPxA, _worldCamPyA, hTiles);
+                SeedActiveColumns(_colValidB, _colWorldHB, _colWorldVB, _worldCamPxB, _worldCamPyB, hTiles);
+            }
+        }
+
+        for (int x = 0; x < activeW; x++)
+        {
+            int vx = x - xOffset;
+            _colMasked[x] = (vx < 0 || vx >= 320) ? (byte)1 : (byte)0;
+        }
+
+        RenderPlane(y, activeW, xOffset, planeBBase, hTiles, hMask, vMask, hScrollB, colVScroll, 1, false, 0, false, 0, 0, winTilesW, 64, false, _worldCamPxB, _worldCamPyB);
+        RenderPlane(y, activeW, xOffset, planeABase, hTiles, hMask, vMask, hScrollA, colVScroll, 0, true, winBase, fullRowWin, whp, wRight ? 1 : 0, winTilesW, 128, true, _worldCamPxA, _worldCamPyA);
         RenderSprites(y, activeW, xOffset, h40);
 
         bool sh = ShadowHighlight;
@@ -444,7 +511,7 @@ public sealed class Vdp
                 if (hdActive)
                 {
                     uint meta = isSpr ? spHd_arr[x] : bgHd_arr[x];
-                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 25) : 0u);
+                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 27) : 0u);
                 }
             }
         }
@@ -481,8 +548,8 @@ public sealed class Vdp
                 if (hdActive)
                 {
                     uint meta = isSpr ? spHd_arr[x] : bgHd_arr[x];
-                    if (meta != 0) meta |= ((uint)shade << 22);
-                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 25) : 0u);
+                    if (meta != 0) meta |= ((uint)shade << 24);
+                    hdBuf[rowOff + xPad + x] = meta | (isHud ? (1u << 27) : 0u);
                 }
             }
         }
@@ -490,13 +557,16 @@ public sealed class Vdp
 
     private void RenderPlane(int y, int activeW, int xOffset, int tableBase, int hTiles, int hMask, int vMask,
         int hScroll, bool colVScroll, int vsramOffset, bool allowWin, int winBase, bool fullRowWin,
-        int whp, int wRight, int winTilesW, byte layerId)
+        int whp, int wRight, int winTilesW, byte layerId, bool isPlaneA, int worldCamPx, int worldCamPy)
     {
         var vram = Vram;
         var bgColor = _bgColor;
         var bgPrio = _bgPrio;
         var bgLayer = _bgLayer;
         var bgShBright = _bgShBright;
+        var colValid = isPlaneA ? _colValidA : _colValidB;
+        var colWorldH = isPlaneA ? _colWorldHA : _colWorldHB;
+        var colWorldV = isPlaneA ? _colWorldVA : _colWorldVB;
         bool sh = ShadowHighlight;
         int fixedVScroll = Vsram[vsramOffset];
 
@@ -511,7 +581,18 @@ public sealed class Vdp
         for (int x = 0; x < activeW; x++)
         {
             int vx = x - xOffset;
-            bool useWin = allowWin && vx >= 0 && vx < 320 && (fullRowWin || (wRight != 0 ? vx >= whp : vx < whp));
+            bool outsideNative = vx < 0 || vx >= 320;
+            if (outsideNative)
+            {
+                int expectedCol = (worldCamPx + vx) >> 3;
+                int txCheck = expectedCol & (hTiles - 1);
+                bool colOk = colValid[txCheck]
+                    && colWorldH[txCheck] == expectedCol
+                    && Math.Abs(colWorldV[txCheck] - worldCamPy) <= 8;
+                if (!colOk) continue;
+                _colMasked[x] = 0;
+            }
+            bool useWin = allowWin && !outsideNative && (fullRowWin || (wRight != 0 ? vx >= whp : vx < whp));
             int ntAddr;
             int fineX, fineY;
             int curTx, curTy;
@@ -664,6 +745,7 @@ public sealed class Vdp
                     }
                     int screenX = sx + px;
                     if (screenX < 0 || screenX >= activeW) continue;
+                    if (_colMasked[screenX] != 0) continue;
 
                     int localX = hFlip ? (width - 1 - px) : px;
                     int cellCol = localX >> 3;
@@ -723,6 +805,36 @@ public sealed class Vdp
         InVBlank = r.ReadBoolean(); InHBlank = r.ReadBoolean(); VIntPending = r.ReadBoolean();
         SpriteOverflow = r.ReadBoolean(); SpriteCollision = r.ReadBoolean(); OddFrame = r.ReadBoolean();
         HIntCounter = r.ReadInt32();
+        InvalidateWidescreenColumns();
+    }
+
+    private void InvalidateWidescreenColumns()
+    {
+        Array.Clear(_colValidA);
+        Array.Clear(_colValidB);
+        _camTrackInit = false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int UnwrapDelta(int delta, int size)
+    {
+        int half = size >> 1;
+        if (delta > half) return delta - size;
+        if (delta < -half) return delta + size;
+        return delta;
+    }
+
+    private static void SeedActiveColumns(bool[] valid, int[] worldH, int[] worldV, int worldCamPx, int worldCamPy, int hTiles)
+    {
+        int hMaskTiles = hTiles - 1;
+        for (int c = 0; c < 40; c++)
+        {
+            int expectedCol = (worldCamPx + c * 8) >> 3;
+            int tx = expectedCol & hMaskTiles;
+            valid[tx] = true;
+            worldH[tx] = expectedCol;
+            worldV[tx] = worldCamPy;
+        }
     }
 
     // ---- Texture Pack Canonical Tile Hashing & Lookup ------------------------------------------
@@ -787,10 +899,10 @@ public sealed class Vdp
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint PackHdMeta(int slot, int fx, int fy, bool hFlip, bool vFlip, bool isSprite)
-        => (uint)(slot & 0x3FFF)
-        | ((uint)(fx & 7) << 14)
-        | ((uint)(fy & 7) << 17)
-        | (hFlip ? (1u << 20) : 0u)
-        | (vFlip ? (1u << 21) : 0u)
-        | (isSprite ? (1u << 24) : 0u);
+        => (uint)(slot & 0xFFFF)
+        | ((uint)(fx & 7) << 16)
+        | ((uint)(fy & 7) << 19)
+        | (hFlip ? (1u << 22) : 0u)
+        | (vFlip ? (1u << 23) : 0u)
+        | (isSprite ? (1u << 26) : 0u);
 }

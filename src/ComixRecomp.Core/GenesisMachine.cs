@@ -42,11 +42,15 @@ public sealed class GenesisMachine
 
     public void SetAspectMode(AspectMode mode)
     {
-        // Keep the VDP at native 320px so unstreamed VRAM nametable columns outside
-        // 0..319 never corrupt the comic panels surrounding the active panel.
-        // GlRenderer handles 16:9 / 16:10 / 4:3 / Stretch scaling cleanly on the GPU.
-        _ = mode;
-        Vdp.SetViewportWidth(Vdp.ScreenWidth);
+        int vpWidth = mode switch
+        {
+            AspectMode.Widescreen16x10 => 360,
+            AspectMode.Widescreen16x9 => 400,
+            AspectMode.Ultrawide21x9 => Vdp.MaxViewportWidth,
+            AspectMode.SuperUltrawide32x9 => Vdp.MaxViewportWidth,
+            _ => Vdp.ScreenWidth,
+        };
+        Vdp.SetViewportWidth(vpWidth);
         if (PreviousFramebuffer.Length != Vdp.Framebuffer.Length)
             PreviousFramebuffer = new uint[Vdp.Framebuffer.Length];
     }
@@ -57,11 +61,12 @@ public sealed class GenesisMachine
 
     public GenesisMachine(byte[] rom, int audioOutputRate = 48000, Func<M68k, int, bool>? recompiledRunner = null)
     {
+        byte[] patchedRom = Rom.WidescreenRomPatcher.CreatePatchedCopy(rom);
         Vdp = new Vdp();
         Joypad = new Joypad();
-        Sound = new SoundSystem(rom, audioOutputRate);
+        Sound = new SoundSystem(patchedRom, audioOutputRate);
         Bus = new GenesisBus(Vdp, Joypad, Sound);
-        Cpu = new M68k(rom, Bus);
+        Cpu = new M68k(patchedRom, Bus);
         RecompiledRunner = recompiledRunner;
 
         Vdp.Read68kWord = addr => Cpu.Read16(addr);
@@ -112,6 +117,8 @@ public sealed class GenesisMachine
         if (PreviousFramebuffer.Length != Vdp.Framebuffer.Length)
             PreviousFramebuffer = new uint[Vdp.Framebuffer.Length];
         Array.Copy(Vdp.Framebuffer, PreviousFramebuffer, Vdp.Framebuffer.Length);
+        int hp = (Cpu.Ram[0xBF04] << 8) | Cpu.Ram[0xBF05];
+        Vdp.AllowWidescreenExpand = hp > 0 && hp <= 0x0600;
         Vdp.InVBlank = false;
         Vdp.OddFrame = (FrameCount & 1) != 0;
         Vdp.HIntCounter = Vdp.Regs[10];

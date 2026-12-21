@@ -178,17 +178,10 @@ public sealed unsafe class GlRenderer : IDisposable
     public void Render(int winW, int winH, float alpha, GraphicsSettings gfx)
     {
         int scale = Math.Clamp(gfx.RenderScale, 1, 8);
-        float targetRatio = gfx.Aspect switch
-        {
-            AspectMode.Widescreen16x9 => 16f / 9f,
-            AspectMode.Widescreen16x10 => 16f / 10f,
-            AspectMode.Ultrawide21x9 => 21f / 9f,
-            AspectMode.SuperUltrawide32x9 => 32f / 9f,
-            AspectMode.Stretch when winH > 0 => Math.Clamp(winW / (float)winH, 0.5f, 4.0f),
-            _ => _srcW / (float)Vdp.ScreenHeight,
-        };
         int targetUpH = Vdp.ScreenHeight * scale;
-        int targetUpW = Math.Clamp((int)Math.Round(targetUpH * targetRatio), _srcW * scale, 4096);
+        int targetUpW = gfx.Aspect == AspectMode.Stretch && winH > 0
+            ? Math.Clamp((int)Math.Round(targetUpH * Math.Clamp(winW / (float)winH, 0.5f, 4.0f)), _srcW * scale, 4096)
+            : Math.Min(_srcW * scale, 4096);
         if (targetUpW != _upscaleW || targetUpH != _upscaleH)
             ResizeUpscaleTarget(targetUpW, targetUpH);
 
@@ -306,10 +299,6 @@ public sealed unsafe class GlRenderer : IDisposable
 
         float targetRatio = mode switch
         {
-            AspectMode.Widescreen16x9 => 16f / 9f,
-            AspectMode.Widescreen16x10 => 16f / 10f,
-            AspectMode.Ultrawide21x9 => 21f / 9f,
-            AspectMode.SuperUltrawide32x9 => 32f / 9f,
             AspectMode.Original4x3 => 4f / 3f,
             _ => srcW / (float)Vdp.ScreenHeight,
         };

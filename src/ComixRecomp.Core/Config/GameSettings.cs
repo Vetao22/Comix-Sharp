@@ -48,6 +48,7 @@ public sealed class AudioSettings
     public float BassBoost { get; set; } = 0.2f;
     public int OutputRate { get; set; } = 48000;
     public int LatencyMs { get; set; } = 60;
+    public bool SeparateSfxChannels { get; set; } = true;
 }
 
 public sealed class InputSettings
